@@ -1829,7 +1829,7 @@ public final class PlayerActivity extends Activity {
         if (surfaceTaps != null) surfaceTaps.cancel();
         if (controlsHud != null) controlsHud.suspend();
         saveProgress();
-        if (prepared) handoffPlayback(true);
+        if (prepared && !casting()) video.pause();
         finish();
     }
     @Override public void onBackPressed() {
@@ -1921,12 +1921,10 @@ public final class PlayerActivity extends Activity {
         if (danmaku != null && inPip) danmaku.suspend();
     }
 
-    private void handoffPlayback() { handoffPlayback(false); }
-
-    private void handoffPlayback(boolean allowPaused) {
+    private void handoffPlayback() {
         boolean advancing = completed && seasonLookup != null;
         if (BuildConfig.IS_TV || handedOff || backgroundId == null || episode == null
-            || (userPaused && !allowPaused && !advancing) || (completed && !advancing) || casting() || isFinishing() || destroyed) return;
+            || (userPaused && !advancing) || (completed && !advancing) || casting() || isFinishing() || destroyed) return;
         BackgroundPlaybackSession request = new BackgroundPlaybackSession(backgroundId, getIntent(),
             queueSeries, queue, current, resumeAt, actualQuality, automaticCeiling, requestedSpeed,
             autoplay, cleanup, offline, adoptedMedia == null ? null : adoptedMedia.uri);

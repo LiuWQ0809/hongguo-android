@@ -96,12 +96,13 @@ class View {
  boolean getGlobalVisibleRect(android.graphics.Rect bounds){return insideControl;}
  void setVisibility(int value){visibility=value;}int getVisibility(){return visibility;}boolean requestFocus(){focused=this;return true;}boolean hasFocus(){return focused==this;}boolean isEnabled(){return enabled;}
 }
-final class VideoView extends View {
+class VideoView extends View {
  interface Touch {boolean touch(View view,MotionEvent event);} interface Info {boolean info(MediaPlayer player,int what,int extra);}
  boolean playing;int stops;Info info;
  void setOnInfoListener(Info listener){info=listener;}void info(int code){if(info!=null)info.info(new MediaPlayer(),code,0);}
  boolean isPlaying(){return playing;}void start(){playing=true;}void pause(){playing=false;}void stopPlayback(){playing=false;stops++;}void seekTo(int value){}int getDuration(){return 100000;}int getCurrentPosition(){return 50000;}
 }
+final class PlaybackVideoView extends VideoView {}
 final class MediaPlayer {static final int MEDIA_INFO_VIDEO_RENDERING_START=3,MEDIA_INFO_BUFFERING_START=701,MEDIA_INFO_BUFFERING_END=702;}
 final class AlertDialog {interface Dismiss {void dismiss(AlertDialog dialog);}boolean shown;Dismiss listener;void setOnDismissListener(Dismiss value){listener=value;}void show(){shown=true;}void dismiss(){shown=false;if(listener!=null){Dismiss old=listener;listener=null;old.dismiss(this);}}}
 final class MainLoop {
@@ -120,20 +121,24 @@ class HudActivityBase {
 }
 final class PlayerHudHarness extends HudActivityBase {
  final MainLoop main=new MainLoop();final Worker resolver=new Worker(),cacheWorker=new Worker();
- final View top=new View(),bottom=new View(),toggle=new View(),back=new View();VideoView video=new VideoView();
+ final View top=new View(),bottom=new View(),toggle=new View(),back=new View();PlaybackVideoView video=new PlaybackVideoView();
  final View phoneScroller=new View(),seek=new View(),resumeOverlay=new View();
  PlayerSurfaceTaps surfaceTaps;
  RecommendationQueue recommendations;
+ Object recommendationCursor;
  RecommendationPrefetch recommendationPrefetch;
  static final class RecommendationQueue {String neighbor(int delta){return delta<0?"previous":"next";}}
  static final class RecommendationPrefetch {
   String preloaded,selection;boolean cancelled,closed;
   void preload(String value){preloaded=value;}
   void load(String value,java.util.function.Consumer<JSONObject> selected){selection=value;}
+  void loadPage(Object cursor,java.util.function.Consumer<JSONObject> selected){}
   void cancel(){cancelled=true;}
   void close(){closed=true;}
  }
  void openRecommendation(JSONObject detail){}
+ void loadRecommendationPage(int attempts){}
+ void cancelSeasonLookup(){}
  Runnable systemBackCleanup;
  boolean fullscreen,swipeAllowed,tapAllowed,handedOff,softActive;float swipeX,swipeY;Object softLayer;
  java.util.concurrent.Future<?> prefetch;int prefetchedIndex=-1;
@@ -147,7 +152,7 @@ final class PlayerHudHarness extends HudActivityBase {
  PlayerHudHarness(){installVideoTouch(video);HUD_SETUP video.requestFocus();}
  void sync(){HUD_SYNC}
  void openDialog(AlertDialog dialog){HUD_DIALOG}
- void attachInfo(VideoView view,int token){HUD_INFO}
+ void attachInfo(PlaybackVideoView view,int token){HUD_INFO}
  // Local/TV HUD regression boundary; actual cast lifecycle has its own suite.
  boolean casting(){return false;}boolean castCommand(String command,long value){return false;}
  boolean renderCastControls(){return false;}void detachCast(){}

@@ -55,6 +55,7 @@ public final class PlayerHudActivityTest {
         PlayerHudHarness back = ready(); back.main.advance(4000);
         key(back, KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_DOWN); check(back.finishes == 0 && back.baseKeyCalls == 0, "Back down never pauses or opens a HUD layer");
         key(back, KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_UP); check(back.finishes == 1 && back.saves == 1, "one Back exits and saves exactly once even when controls hidden");
+        check(!back.video.playing, "Back stops local playback as soon as the Activity exits");
         check(back.main.jobs.isEmpty(), "exit cancels idle callback immediately");
         PlayerHudHarness full = ready(); full.fullscreen = true; full.main.advance(4000);
         key(full, KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_DOWN);
