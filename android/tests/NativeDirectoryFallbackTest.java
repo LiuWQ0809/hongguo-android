@@ -60,6 +60,16 @@ public final class NativeDirectoryFallbackTest {
             second -> { require(second == deadline); return extension; }) == extension);
         require(NativeDirectoryFallback.read(deadline, first -> partial, second -> conflict) == partial);
         require(NativeDirectoryFallback.read(deadline, first -> { throw new SocketTimeoutException(); }, second -> extension) == extension);
+        require(NativeDirectoryFallback.read(deadline, first -> PassportJson.parse(new byte[0]),
+            second -> extension) == extension);
+        for (byte[] invalid : new byte[][]{new byte[]{'{'},
+            new byte[OfficialApiClient.MAX_BYTES + 1]}) {
+            try {
+                NativeDirectoryFallback.read(deadline, first -> PassportJson.parse(invalid),
+                    second -> { throw new AssertionError("invalid payload must remain terminal"); });
+                throw new AssertionError("invalid payload accepted");
+            } catch (IOException expected) { require(!(expected instanceof java.io.EOFException)); }
+        }
         AtomicInteger extra = new AtomicInteger();
         try {
             NativeDirectoryFallback.read(deadline, first -> NativeSeriesDetail.seriesResponse(SID, new JSONObject().put("code", 403)),

@@ -1,5 +1,6 @@
 package io.github.jackotom.hongguo.android;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.*;
 import java.nio.charset.*;
@@ -11,7 +12,8 @@ final class PassportJson {
     private final String input;private int at,values;
     private PassportJson(String input){this.input=input;}
     static JSONObject parse(byte[]data)throws IOException{
-        if(data==null||data.length==0||data.length>OfficialApiClient.MAX_BYTES)throw new IOException("红果账号响应为空或过大");
+        if(data!=null&&data.length==0)throw new EOFException("红果账号响应为空");
+        if(data==null||data.length>OfficialApiClient.MAX_BYTES)throw new IOException("红果账号响应为空或过大");
         try{String text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(data)).toString();PassportJson parser=new PassportJson(text);Object value=parser.value(0);parser.space();if(parser.at!=text.length()||!(value instanceof JSONObject))throw new IOException();return(JSONObject)value;}catch(Exception invalid){if(invalid instanceof java.io.InterruptedIOException)throw(java.io.InterruptedIOException)invalid;throw new IOException("红果账号响应不是有效JSON对象");}
     }
     private void space(){while(at<input.length()&&" \r\n\t".indexOf(input.charAt(at))>=0)at++;}
