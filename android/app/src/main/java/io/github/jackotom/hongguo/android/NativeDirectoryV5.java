@@ -1,14 +1,39 @@
 package io.github.jackotom.hongguo.android;
 
+import java.io.EOFException;
+import java.io.IOException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 final class NativeDirectoryV5 {
     static final String API = "https://api5-normal-sinfonlineb.fqnovel.com/novel/player/video_detail/v1/";
 
     private NativeDirectoryV5() {}
+
+    static JSONObject read(String seriesId, long deadline) throws Exception {
+        String[] identity = RegisteredPlaybackModel.existingIdentity();
+        long now = System.nanoTime();
+        long requestDeadline = Math.min(deadline - TimeUnit.SECONDS.toNanos(3), now + TimeUnit.SECONDS.toNanos(5));
+        if (identity == null || identity.length < 3 || identity[2] == null || identity[2].isEmpty()
+                || requestDeadline <= now + TimeUnit.SECONDS.toNanos(1)) return null;
+        try (RegisteredPlaybackModel.ModelHttpTransport wire = new RegisteredPlaybackModel.ModelHttpTransport()) {
+            OfficialApiClient.Response response = wire.execute(request(seriesId, identity, System.currentTimeMillis(), requestDeadline));
+            if (response.status != 200) throw new OfficialApiClient.HTTPError(response.status, 0);
+            byte[] body = OfficialApiClient.decoded(response);
+            if (body.length == 0 && !response.header("Retry-After").isEmpty())
+                throw new IOException("红果分集服务繁忙，请稍后重试");
+            return OfficialApiClient.parse(body);
+        } catch (EOFException | SocketException | SocketTimeoutException | UnknownHostException unavailable) {
+            if (Thread.currentThread().isInterrupted()) throw unavailable;
+            return null;
+        }
+    }
 
     static OfficialApiClient.Request request(String seriesId, String[] identity, long now, long deadline) throws Exception {
         Map<String, String> query = new LinkedHashMap<>();
