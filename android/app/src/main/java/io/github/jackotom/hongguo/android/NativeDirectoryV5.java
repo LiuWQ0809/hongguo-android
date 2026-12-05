@@ -20,7 +20,8 @@ final class NativeDirectoryV5 {
         String[] identity = RegisteredPlaybackModel.existingIdentity();
         long now = System.nanoTime();
         long requestDeadline = Math.min(deadline - TimeUnit.SECONDS.toNanos(3), now + TimeUnit.SECONDS.toNanos(5));
-        if (identity == null || identity.length < 3 || identity[2] == null || identity[2].isEmpty()
+        if (identity == null || identity.length < 3 || !OfficialApiClient.validID(identity[0])
+                || !OfficialApiClient.validID(identity[1]) || identity[2] == null || identity[2].isEmpty()
                 || requestDeadline <= now + TimeUnit.SECONDS.toNanos(1)) return null;
         try (RegisteredPlaybackModel.ModelHttpTransport wire = new RegisteredPlaybackModel.ModelHttpTransport()) {
             OfficialApiClient.Response response = wire.execute(request(seriesId, identity, System.currentTimeMillis(), requestDeadline));

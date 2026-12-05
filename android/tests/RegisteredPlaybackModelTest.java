@@ -398,6 +398,24 @@ group("only media projection reaches RPC and source objects are deeply isolated"
     Thread worker=new Thread(()->{try{op.fetch(VID);result.set(new AssertionError("late success"));}catch(Throwable failure){result.set(failure);}});worker.start();check(entered.await(2,TimeUnit.SECONDS),"stage reached");op.close();worker.join(2000);check(!worker.isAlive()&&result.get() instanceof InterruptedIOException&&transportClosed.get(),"cancel promptly closes real operation boundary and rejects late body");check(modelCalls.get()==0&&!op.current(),"canceled registration never reaches model and operation inactive");
    }
   });
+  group("native directory request uses only the known route and no account credentials", () -> {
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      OfficialApiClient.Request request = NativeDirectoryV5.request(VID, new String[]{DID, IID, "fixture-cdid"}, 1796419200000L, deadline);
+      URI uri = RegisteredPlaybackModel.ModelHttpTransport.validate(request);
+      check("api5-normal-sinfonlineb.fqnovel.com".equals(uri.getHost()), "directory host");
+      check("/novel/player/video_detail/v1/".equals(uri.getPath()), "directory path");
+      check("gzip".equals(request.headers.get("Content-Encoding")) && request.headers.containsKey("x-medusa"), "signed gzip body");
+      check(request.deadlineNanos == deadline, "directory shares caller deadline");
+      check(request.headers.keySet().stream().noneMatch(k -> k.equalsIgnoreCase("Cookie")
+          || k.equalsIgnoreCase("Authorization") || k.equalsIgnoreCase("X-Tt-Token")), "anonymous request");
+      try (var gzip = new java.util.zip.GZIPInputStream(new ByteArrayInputStream(request.body))) {
+          check(OfficialApiClient.parse(gzip.readAllBytes()).getString("series_id").equals(VID), "exact requested series");
+      }
+      reject(() -> RegisteredPlaybackModel.ModelHttpTransport.validate(new OfficialApiClient.Request(
+          request.url.replace("sinfonlineb", "sinfonlinea"), "POST", request.headers, request.body, deadline)));
+      reject(() -> RegisteredPlaybackModel.ModelHttpTransport.validate(new OfficialApiClient.Request(
+          request.url, "GET", request.headers, new byte[0], deadline)));
+  });
   group("fixed model transport rejects alternate host path scheme auth port method before network",()->{for(String url:new String[]{"http://api5-normal-sinfonlineb.fqnovel.com/novel/player/video_model/v1/","https://evil.invalid/novel/player/video_model/v1/","https://api5-normal-sinfonlineb.fqnovel.com/reading/user/info/v1/","https://a@api5-normal-sinfonlineb.fqnovel.com/novel/player/video_model/v1/","https://api5-normal-sinfonlineb.fqnovel.com:443/novel/player/video_model/v1/","https://api5-normal-sinfonlineb.fqnovel.com/novel/player/video_model/v1/#x","https://api5-normal-sinfonlinea.fqnovel.com/novel/player/multi_video_model/v1/","https://api5-normal-sinfonlineb.fqnovel.com/novel/player/multi_video_model/player/v1"})reject(()->RegisteredPlaybackModel.ModelHttpTransport.validate(new OfficialApiClient.Request(url,"POST",Collections.emptyMap(),new byte[0],Long.MAX_VALUE)));reject(()->RegisteredPlaybackModel.ModelHttpTransport.validate(new OfficialApiClient.Request(RegisteredPlaybackModel.API,"GET",Collections.emptyMap(),new byte[0],Long.MAX_VALUE)));reject(()->RegisteredPlaybackModel.ModelHttpTransport.validate(new OfficialApiClient.Request(PlaybackSignerV5.PLAYER_V1_API+"?x=1","GET",Collections.emptyMap(),new byte[0],Long.MAX_VALUE)));check(RegisteredPlaybackModel.ModelHttpTransport.validate(new OfficialApiClient.Request(RegisteredPlaybackModel.API+"?x=1","POST",Collections.emptyMap(),new byte[0],Long.MAX_VALUE)).getHost().equals("api5-normal-sinfonlineb.fqnovel.com"),"only intended fixed model target accepted");check(RegisteredPlaybackModel.ModelHttpTransport.validate(new OfficialApiClient.Request(PlaybackSignerV5.PLAYER_V1_API+"?x=1","POST",Collections.emptyMap(),new byte[0],Long.MAX_VALUE)).getHost().equals("api5-normal-sinfonlinea.fqnovel.com"),"v5 player target accepted on its own host");});
   group("validated video_tab GET never carries a body and signed POST preserves its gzip bytes",()->{
    List<String[]>wire=new ArrayList<>();byte[] payload=gzip("fixture-request".getBytes(StandardCharsets.UTF_8));
