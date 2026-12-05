@@ -378,6 +378,47 @@ final class PlaybackSignerV5 {
         return medusa(url, body, ts, who, 377);
     }
 
+    private static byte[] directoryDeviceInfo(Map<String, String> profile, long ts, long nonce) {
+        String did = profile.get("device_id");
+        String osVersion = profile.get("os_version"), deviceType = profile.get("device_type"), deviceBrand = profile.get("device_brand");
+        byte[] h = sha256(("medusa-device\0" + did).getBytes(StandardCharsets.UTF_8));
+        float[] storageChoices = {106.83f, 108.57f, 229.36f, 233.91f, 487.62f};
+        float[] memoryChoices = {5.37f, 7.42f, 11.18f, 15.07f};
+        float storageGb = storageChoices[pick(h, 0, storageChoices.length)] + pick(h, 1, 400) / 1000f;
+        float storageFreeGb = storageGb * (0.25f + pick(h, 5, 500) / 1000f);
+        float memoryGb = memoryChoices[pick(h, 2, memoryChoices.length)] + pick(h, 3, 90) / 1000f;
+        float memoryFreeGb = 0.35f + pick(h, 6, 900) / 1000f;
+        long anchorMs = Math.max(1795440816000L, PROCESS_STARTED);
+        long dayMs = 24L * 60L * 60L * 1000L;
+        long installMs = anchorMs - dayMs - (long) pick(h, 4, 20 * 86400) * 1000L;
+        long nowMillis = ts * 1000L + (nonce % 1000L);
+        int noPermInt = -888888;
+        return concat(
+            sint(1, 1), str(3, "8662"), str(4, did), str(5, "!notset!"), str(6, "!noperm!"),
+            sint(7, noPermInt), sint(8, noPermInt), sint(9, 2), sint(10, noPermInt),
+            str(11, "!notset!"), str(12, "Asia/Shanghai,8"), str(13, "zh_CN"), sint(14, 8),
+            protoFloat(16, storageGb), protoFloat(17, storageFreeGb),
+            protoFloat(18, memoryGb), protoFloat(19, memoryFreeGb),
+            protoFloat(20, storageGb * 2f), protoFloat(21, storageFreeGb * 2f),
+            str(22, osVersion), sint(23, 60), sint(24, 10),
+            sint(25, installMs), sint(26, PROCESS_STARTED + 540L), sint(27, installMs),
+            sint(28, nowMillis), sint(29, 1),
+            str(30, deviceType), str(31, deviceBrand),
+            str(32, "!notset!"), str(33, "!notset!"), str(34, "!notset!"),
+            str(35, deviceBrand), str(36, "!notset!"), sint(38, 3), sint(40, PROCESS_STARTED));
+    }
+    private static int pick(byte[] hash, int wordIndex, int bound) {
+        int raw = ByteBuffer.wrap(hash, wordIndex * 4, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        return (int) ((raw & 0xffffffffL) % bound);
+    }
+    private static byte[] sha256(byte[] value) {
+        try { return MessageDigest.getInstance("SHA-256").digest(value); } catch (Exception impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    private static byte[] protoFloat(int tag, float value) {
+        return concat(varint(((long) tag << 3) | 5), le32(Float.floatToRawIntBits(value)));
+    }
+
     private static byte[] registeredDeviceInfo(Map<String, String> who, String token) {
         String model = who.get("device_type"), brand = who.get("device_brand");
         return concat(sint(1, 1), sint(2, 2), str(3, "8662"), str(4, who.get("device_id")),
