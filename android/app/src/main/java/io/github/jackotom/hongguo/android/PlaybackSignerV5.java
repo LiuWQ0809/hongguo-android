@@ -60,6 +60,10 @@ final class PlaybackSignerV5 {
         + "\"lp\":\"2|520830913092|521433182354|2078052786776|1081701896\","
         + "\"fl\":\"0|0|2523408538|2586339478|997724116|0|0|0|0|606600138\",\"dyn\":\"\",\"do\":0,\"tk\":true}";
 
+    static String cronetUserAgent(int versionCode) {
+        return "com.phoenix.read/" + versionCode
+            + " (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)";
+    }
     static final class Request {
         final String url; final Map<String, String> headers; final byte[] body;
         Request(String url, Map<String, String> headers, byte[] body) { this.url = url; this.headers = headers; this.body = body; }
@@ -463,6 +467,11 @@ final class PlaybackSignerV5 {
     }
 
     private static String medusa(String url, byte[] body, long ts, Map<String, String> who, int playbackStatus) {
+        return medusa(url, body, ts, who, playbackStatus, false);
+    }
+
+    private static String medusa(String url, byte[] body, long ts, Map<String, String> who,
+                                 int playbackStatus, boolean directory) {
         String query = url.substring(url.indexOf('?') + 1);
         byte[] bodyMd5 = body != null ? md5(body) : new byte[16];
         byte[] querySm3 = DanmakuSigner.sm3(query.getBytes(StandardCharsets.UTF_8));
@@ -484,7 +493,7 @@ final class PlaybackSignerV5 {
                 str(14, who.get("version_name")));
             nested = concat(sint(1, 305), sint(2, 4), sint(3, 694367), sint(5, 1621072674));
         }
-        byte[] message = concat(
+        byte[] message = directory ? directoryMessage(querySm3, f13, ts, who, flags) : concat(
             field(1, MAGIC), sint(2, 5), sint(3, unsigned(rand())), str(4, "8662"), str(5, who.get("device_id")),
             str(6, LICENSE), str(7, who.get("version_name")), str(8, "v04.10.03-ml-android"), sint(9, 0x040a0300),
             field(10, flags), sint(12, ts), field(13, f13), field(14, copyOf(querySm3, 6)),
@@ -540,6 +549,15 @@ final class PlaybackSignerV5 {
     }
 
     static Request signPlayback(String base, Map<String, String> values, byte[] body, long now, int playbackStatus) {
+        return signRequest(base, values, body, now, playbackStatus, false);
+    }
+
+    static Request signDirectory(String base, Map<String, String> values, byte[] body, long now) {
+        return signRequest(base, values, body, now, DIRECTORY_FIELD21, true);
+    }
+
+    private static Request signRequest(String base, Map<String, String> values, byte[] body,
+                                       long now, int playbackStatus, boolean directory) {
         long ts = now / 1000;
         Map<String, String> query = new LinkedHashMap<>(values);
         for (int offset = 0; offset < 1024; offset++) {
@@ -550,7 +568,7 @@ final class PlaybackSignerV5 {
                 Map<String, String> headers = new LinkedHashMap<>();
                 headers.put("x-khronos", Long.toString(ts));
                 headers.put("x-helios", helios(ts));
-                headers.put("x-medusa", medusa(url, body, ts, values, playbackStatus));
+                headers.put("x-medusa", medusa(url, body, ts, values, playbackStatus, directory));
                 if (body != null) {
                     headers.put("Content-Type", "application/json; charset=utf-8");
                     headers.put("x-ss-stub", hexText(md5(body)).toUpperCase());
