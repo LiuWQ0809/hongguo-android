@@ -61,6 +61,11 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         boolean persisted = file != null && file.isFile() && file.delete();
         return (previous != null) || persisted;
     }
+    static String[] existingIdentity() {
+        String[] current = SHARED_IDENTITY.get();
+        return current != null ? current : loadPersistedIdentity();
+    }
+
     static synchronized String[] cachedBootstrap() throws Exception {
         String[] identity = SHARED_IDENTITY.get();
         if (identity != null) return identity;
@@ -707,7 +712,9 @@ final class RegisteredPlaybackModel implements AutoCloseable {
                 && "api5-normal-sinfonlinea.fqnovel.com".equals(uri.getHost());
             boolean preload = "reading.snssdk.com".equals(uri.getHost())
                 && "/novel/player/multi_video_model/preload/v1".equals(uri.getRawPath()) && request.method.equals("POST");
-            if (!"https".equals(uri.getScheme()) || !preload && !player && !"api5-normal-sinfonlineb.fqnovel.com".equals(uri.getHost()) || !post && !tab && !player && !preload || uri.getPort() != -1 || uri.getUserInfo() != null || uri.getFragment() != null || request.body.length > 128 * 1024)
+            boolean detail = "/novel/player/video_detail/v1/".equals(uri.getRawPath())
+                && request.method.equals("POST") && request.body.length > 0;
+            if (!"https".equals(uri.getScheme()) || !preload && !player && !"api5-normal-sinfonlineb.fqnovel.com".equals(uri.getHost()) || !post && !tab && !player && !preload && !detail || uri.getPort() != -1 || uri.getUserInfo() != null || uri.getFragment() != null || request.body.length > 128 * 1024)
                 throw new ModelError("App片源服务地址无效", "INVALID_INPUT");
             return uri;
         }
