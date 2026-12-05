@@ -11,6 +11,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Playback v5 (Android 04.10.03) Medusa/Helios/Khronos signing for the
@@ -52,6 +53,12 @@ final class PlaybackSignerV5 {
     /** The official medusa plaintext embeds a per-process nonce and start time; one pair per cold start. */
     private static final String PROCESS_NONCE = base64Url(random(18));
     private static final long PROCESS_STARTED = System.currentTimeMillis();
+    private static final AtomicLong DIRECTORY_COUNTER = new AtomicLong(20 + RANDOM.nextInt(100));
+    private static final int DIRECTORY_FIELD21 = 369;
+    private static final String DEVICE_ENV_JSON =
+        "{\"cmr\":16777216,\"cmr2\":16777216,\"un_h\":2398682137,\"vpn\":0,\"sts\":27,\"kd\":0,\"fkd\":1963693275,\"pd\":1442983616,"
+        + "\"lp\":\"2|520830913092|521433182354|2078052786776|1081701896\","
+        + "\"fl\":\"0|0|2523408538|2586339478|997724116|0|0|0|0|606600138\",\"dyn\":\"\",\"do\":0,\"tk\":true}";
 
     static final class Request {
         final String url; final Map<String, String> headers; final byte[] body;
@@ -376,6 +383,27 @@ final class PlaybackSignerV5 {
     /** who carries the same registered identity the query string carries; the server cross-checks both. */
     static String medusa(String url, byte[] body, long ts, Map<String, String> who) {
         return medusa(url, body, ts, who, 377);
+    }
+
+    private static byte[] directoryMessage(byte[] querySm3, byte[] f13, long ts, Map<String, String> who, byte[] flags) {
+        String did = who.get("device_id"), appVersion = who.get("version_name"), channel = who.get("channel");
+        long uptime = Math.max(1L, ts - PROCESS_STARTED / 1000L);
+        long msgRand = unsigned(rand());
+        byte[] env = concat(
+            sint(1, uptime), str(6, "v04.10.03.04-bugfix"), sint(7, 4321), str(8, channel),
+            field(12, directoryDeviceInfo(who, ts, msgRand)), emptyField(13), str(14, appVersion), sint(15, 1234),
+            sint(18, ts + 766353820L), sint(19, ts + 16L), sint(20, ts - 1072050540L));
+        long count = DIRECTORY_COUNTER.incrementAndGet();
+        byte[] counters = concat(sint(1, count), sint(2, 5), sint(3, 694367), sint(5, 694367));
+        return concat(
+            field(1, MAGIC), sint(2, 5), sint(3, msgRand), str(4, "8662"), str(5, did),
+            str(6, LICENSE), str(7, appVersion), str(8, "v04.10.03-ml-android"), sint(9, 0x040a0300),
+            field(10, flags), sint(12, ts), field(13, f13), field(14, copyOf(querySm3, 6)),
+            field(15, counters), sint(17, ts), str(20, "none"), sint(21, DIRECTORY_FIELD21),
+            field(23, env), str(24, DEVICE_ENV_JSON));
+    }
+    private static byte[] emptyField(int tag) {
+        return concat(varint(((long) tag << 3) | 2), new byte[]{0});
     }
 
     private static byte[] directoryDeviceInfo(Map<String, String> profile, long ts, long nonce) {
