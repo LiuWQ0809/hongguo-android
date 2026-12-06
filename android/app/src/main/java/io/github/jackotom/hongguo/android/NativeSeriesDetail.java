@@ -30,7 +30,7 @@ final class NativeSeriesDetail {
                 JSONObject response = client.cloud("/novel/player/multi_video_detail/preload/v1", "POST", null, body, false);
                 return project(seriesId, seriesResponse(seriesId, response));
             }, alternateDeadline -> {
-                JSONObject signed = NativeDirectoryV5.read(seriesId, alternateDeadline);
+                JSONObject signed = NativeDirectoryV5.read(seriesId, client, alternateDeadline);
                 if (signed != null) return project(seriesId, seriesResponse(seriesId, signed, true));
                 client.deadlineNanos(alternateDeadline);
                 JSONObject detail = new JSONObject().put("detail_page_version", 0).put("source", 4).put("video_id_type", 1)

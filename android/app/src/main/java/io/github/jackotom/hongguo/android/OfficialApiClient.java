@@ -41,6 +41,12 @@ final class OfficialApiClient implements AutoCloseable {
     }
     static JSONObject newSession()throws Exception{return new JSONObject().put("device_id","").put("install_id","").put("cookies",new JSONObject()).put("token","").put("device",PassportDevice.create()).put("registered",false);}
     JSONObject session()throws JSONException{return new JSONObject(state.toString());}
+    String[] anonymousDirectoryIdentity() throws JSONException {
+        if (!state.optBoolean("registered", false) || !state.optString("token").isEmpty()
+                || state.getJSONObject("cookies").has("sessionid")) return null;
+        return new String[]{state.getString("device_id"), state.getString("install_id"),
+                state.getJSONObject("device").getString("cdid")};
+    }
     static boolean validID(String id){return id!=null&&id.matches("[1-9][0-9]{0,29}");}
     void deadlineNanos(long absoluteDeadline){outerDeadline=absoluteDeadline;}
     private long requestDeadline(){return Math.min(outerDeadline,System.nanoTime()+25_000_000_000L);}

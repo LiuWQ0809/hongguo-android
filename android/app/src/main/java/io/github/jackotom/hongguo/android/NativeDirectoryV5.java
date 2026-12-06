@@ -16,13 +16,13 @@ final class NativeDirectoryV5 {
 
     private NativeDirectoryV5() {}
 
-    static JSONObject read(String seriesId, long deadline) throws Exception {
+    static JSONObject read(String seriesId, OfficialApiClient anonymous, long deadline) throws Exception {
         String[] identity = RegisteredPlaybackModel.existingIdentity();
         long now = System.nanoTime();
         long requestDeadline = Math.min(deadline - TimeUnit.SECONDS.toNanos(3), now + TimeUnit.SECONDS.toNanos(5));
-        if (identity == null || identity.length < 3 || !OfficialApiClient.validID(identity[0])
-                || !OfficialApiClient.validID(identity[1]) || identity[2] == null || identity[2].isEmpty()
-                || requestDeadline <= now + TimeUnit.SECONDS.toNanos(1)) return null;
+        if (requestDeadline <= now + TimeUnit.SECONDS.toNanos(1)) return null;
+        if (!usableIdentity(identity)) identity = anonymous.anonymousDirectoryIdentity();
+        if (!usableIdentity(identity)) return null;
         try (RegisteredPlaybackModel.ModelHttpTransport wire = new RegisteredPlaybackModel.ModelHttpTransport()) {
             OfficialApiClient.Response response = wire.execute(request(seriesId, identity, System.currentTimeMillis(), requestDeadline));
             if (response.status != 200) throw new OfficialApiClient.HTTPError(response.status, 0);
@@ -34,6 +34,11 @@ final class NativeDirectoryV5 {
             if (Thread.currentThread().isInterrupted()) throw unavailable;
             return null;
         }
+    }
+
+    private static boolean usableIdentity(String[] identity) {
+        return identity != null && identity.length >= 3 && OfficialApiClient.validID(identity[0])
+                && OfficialApiClient.validID(identity[1]) && identity[2] != null && !identity[2].isEmpty();
     }
 
     static OfficialApiClient.Request request(String seriesId, String[] identity, long now, long deadline) throws Exception {

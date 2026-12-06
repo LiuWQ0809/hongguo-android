@@ -19,7 +19,7 @@ final class OfficialApiClient implements AutoCloseable {
     public void close() { }
 }
 final class PassportSigner { static void check() { } }
-final class NativeDirectoryV5 { static JSONObject read(String sid, long deadline) { return null; } }
+final class NativeDirectoryV5 { static JSONObject read(String sid, OfficialApiClient anonymous, long deadline) { return null; } }
 final class EpisodeResolver { static String publicHttpsUrl(String value) { return ""; } }
 final class PlaybackSources { static boolean isRetiredSeries(String sid) { return sid.matches("99[0-9]{8}"); } }
 final class LibraryStore { static JSONObject series(JSONObject value) { return value; } }

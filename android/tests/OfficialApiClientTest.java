@@ -7,6 +7,16 @@ public final class OfficialApiClientTest {
  static String unxor(String text){byte[]data=DanmakuSigner.unhex(text);for(int i=0;i<data.length;i++)data[i]^=5;return new String(data,StandardCharsets.UTF_8);}
  static JSONObject registered()throws Exception{JSONObject s=OfficialApiClient.newSession();return s.put("device_id","7390000000000000001").put("install_id","7390000000000000002").put("registered",true);}
  public static void main(String[]args)throws Exception{
+  OfficialApiClient.Transport noNetwork=request->{throw new AssertionError("identity check made a request");};
+  try(OfficialApiClient cold=new OfficialApiClient(OfficialApiClient.newSession(),noNetwork);
+      OfficialApiClient guest=new OfficialApiClient(registered(),noNetwork);
+      OfficialApiClient signedIn=new OfficialApiClient(registered().put("token","fixture-token"),noNetwork)){
+   check(cold.anonymousDirectoryIdentity()==null,"unregistered guest has no directory identity");
+   String[] identity=guest.anonymousDirectoryIdentity();
+   check(identity.length==3&&identity[0].equals("7390000000000000001")&&identity[1].equals("7390000000000000002")
+       &&!identity[2].isEmpty(),"fallback reuses only guest registration fields");
+   check(signedIn.anonymousDirectoryIdentity()==null,"signed-in session is not used for guest directory fallback");
+  }
   final List<OfficialApiClient.Request> requests=new ArrayList<>();JSONObject original=OfficialApiClient.newSession();original.put("token","fixture-token");original.getJSONObject("cookies").put("sessionid","fixture-session");
   OfficialApiClient.Transport fake=request->{requests.add(request);URI uri=new URI(request.url);Map<String,List<String>>h=new LinkedHashMap<>();
    if(uri.getPath().equals("/service/2/device_register/")){check(!request.headers.containsKey("Cookie")&&!request.headers.containsKey("X-Tt-Token"),"registration never sends account credentials");JSONObject p=OfficialApiClient.parse(PassportDevice.decrypt(request.body));Map<String,String>q=decode(uri.getRawQuery());check(!q.containsKey("device_id")&&!q.containsKey("iid"),"registration has no fake device IDs");check(p.getJSONObject("header").getString("cdid").equals(q.get("cdid")),"registration body and query same device");check(request.headers.get("X-Gorgon")!=null&&request.headers.get("X-Argus")!=null&&request.headers.get("X-SS-STUB").equals(DanmakuSigner.hex(DanmakuSigner.md5(request.body))),"registration signature complete");h.put("Set-Cookie",Arrays.asList("store-region=cn-test; Path=/","sessionid=must-not-import; Path=/"));return new OfficialApiClient.Response(200,h,PassportSigner.bytes("{\"device_id\":7390000000000000001,\"install_id\":7390000000000000002}"));}
