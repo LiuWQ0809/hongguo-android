@@ -343,14 +343,20 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             } catch (IOException failed) { check(); }
         }
         try { return new ModelSelection(videoTabV5(did, iid, cdid, vid), true); }
-        catch (ModelError | java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
+        catch (ModelError tabFailure) {
+            check();
+            if ("BUSINESS_REJECTED".equals(tabFailure.code)) throw tabFailure;
+        } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
         try { return new ModelSelection(playerV1(did, iid, cdid, vid), false); }
         catch (ModelError postFailure) {
             check();
             if (!"APP_EMPTY_RESPONSE".equals(postFailure.code)) throw postFailure;
         }
         try { return new ModelSelection(videoTab(did, iid, cdid, vid, cookies), false); }
-        catch (ModelError | java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
+        catch (ModelError tabFailure) {
+            check();
+            if ("BUSINESS_REJECTED".equals(tabFailure.code)) throw tabFailure;
+        } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
         return null;
     }
     /** Anonymous v5 player profile from OOIUa/hongguo-android c0821c6. */
@@ -507,6 +513,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         JSONObject envelope;
         try { envelope = OfficialApiClient.parse(data); }
         catch (Exception invalid) { check(); throw new ModelError("App片源模型响应格式无效", "APP_INVALID_RESPONSE"); }
+        rejectTrial(envelope);
         if (!zero(envelope.opt("code")) || envelope.has("error_code") && !zero(envelope.opt("error_code")))
             // code!=0 is how a degraded identity is told no; the denial-rotation path
             // (BUSINESS_DENIED) treats it as transient. Trial markers below stay
@@ -521,7 +528,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         if (payload == null) payload = dataObject.optJSONObject("video_model_data") != null ? dataObject.optJSONObject("video_model_data").optJSONObject(vid) : null;
         if (payload == null) throw new ModelError("App接口未返回本集片源模型", "APP_INVALID_RESPONSE");
         identity(envelope, vid); identity(dataObject, vid); identity(payload, vid);
-        rejectTrial(envelope); rejectTrial(dataObject); rejectTrial(payload);
+        rejectTrial(dataObject); rejectTrial(payload);
         Object raw = payload.opt("video_model");
         JSONObject model;
         if (raw instanceof JSONObject) model = (JSONObject) raw;
@@ -643,6 +650,15 @@ final class RegisteredPlaybackModel implements AutoCloseable {
     /** SaaSVideoModelData carries this outside video_model. Do not discard a
      * positive trial verdict while projecting the inner playback model. */
     private static void rejectTrial(JSONObject object) throws IOException {
+        for (String name : new String[]{"can_play", "has_permission"}) {
+            String flag = object.optString(name, "").trim();
+            if ("false".equalsIgnoreCase(flag) || "0".equals(flag))
+                throw new ModelError("红果未授权本集播放", "BUSINESS_REJECTED");
+        }
+        for (String name : new String[]{"code", "Code"}) {
+            if (Arrays.asList("1003", "101144", "110001", "110002").contains(object.optString(name, "")))
+                throw new ModelError("红果未授权本集播放", "BUSINESS_REJECTED");
+        }
         if (!object.has("is_trial_video")) return;
         Object value = object.opt("is_trial_video");
         if (!(value instanceof Boolean)) throw new ModelError("App片源试看状态无效", "APP_INVALID_RESPONSE");

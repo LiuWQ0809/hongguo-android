@@ -83,6 +83,16 @@ public final class RegisteredPlaybackModelTest {
    check(!RegisteredPlaybackModel.splitOnly(split.put("video_list",model().getJSONArray("video_list"))),"leave existing muxed streams alone");
    check(!RegisteredPlaybackModel.splitOnly(new JSONObject()),"malformed response is not a split model");
   });
+  group("explicit refusal on the first endpoint prevents any alternate playback request",()->{
+   AtomicInteger calls=new AtomicInteger();
+   JSONObject denied=model().put("has_permission",false);
+   RegisteredPlaybackModel op=operation(r->registration(),r->{
+    calls.incrementAndGet();return response(200,tabEnvelope(VID,denied));
+   });
+   Exception result=reject(()->op.fetch(VID));
+   check(result instanceof RegisteredPlaybackModel.ModelError&&"BUSINESS_REJECTED".equals(((RegisteredPlaybackModel.ModelError)result).code)
+      &&calls.get()==1,"explicit denial is terminal");
+  });
   group("unsupported model gets one normal v1 lookup on the same identity and deadline",()->{
    List<OfficialApiClient.Request> calls=new ArrayList<>();
    long deadline=System.nanoTime()+20_000_000_000L;
