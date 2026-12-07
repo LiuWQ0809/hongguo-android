@@ -300,7 +300,9 @@ group("same identity recovers on the retry (UI-level)",()->{
   group("compatibility response cannot substitute another episode or ignore refusal",()->{
    for(String body:new String[]{tabEnvelope("123",model()),"{bad}",tabEnvelope(VID,model().put("item_id","123")),new JSONObject(tabEnvelope(VID,model())).put("is_trial_video",true).toString()}){
     AtomicInteger calls=new AtomicInteger();Exception bad=reject(()->operation(r->registration(),r->{calls.incrementAndGet();return response(200,body);}).fetch(VID));
-    check(bad instanceof RegisteredPlaybackModel.ModelError&&calls.get()==2,"wrong identity invalid JSON or trial refusal ends one tab GET plus one POST");
+    check(bad instanceof RegisteredPlaybackModel.ModelError,"invalid or refused model is typed");
+    String code=((RegisteredPlaybackModel.ModelError)bad).code;
+    check(calls.get()==("BUSINESS_REJECTED".equals(code)?1:2),"only a malformed reply allows an alternate request");
    }
    for(int code:new int[]{302,403,429,500}){
     AtomicInteger calls=new AtomicInteger();Exception bad=reject(()->operation(r->registration(),r->{calls.incrementAndGet();return response(code,tabEnvelope(VID,model()));}).fetch(VID));
