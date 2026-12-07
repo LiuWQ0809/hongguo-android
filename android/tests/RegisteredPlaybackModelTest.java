@@ -76,6 +76,13 @@ public final class RegisteredPlaybackModelTest {
    wrapper.put("is_trial_video",true);
    check(reject(()->RegisteredPlaybackModel.adoptCompatibility(outer,original,VID)) instanceof RegisteredPlaybackModel.ModelError,"trial alternate rejected");
   });
+  group("split-only model needs the service's compatible representation",()->{
+   JSONObject split=new JSONObject().put("dynamic_video",new JSONObject().put("video",new JSONArray()));
+   check(RegisteredPlaybackModel.splitOnly(split),"split-only response with no muxed list");
+   check(RegisteredPlaybackModel.splitOnly(split.put("video_list",new JSONObject())),"empty map treated as no muxed streams");
+   check(!RegisteredPlaybackModel.splitOnly(split.put("video_list",model().getJSONArray("video_list"))),"leave existing muxed streams alone");
+   check(!RegisteredPlaybackModel.splitOnly(new JSONObject()),"malformed response is not a split model");
+  });
   group("unsupported model gets one normal v1 lookup on the same identity and deadline",()->{
    List<OfficialApiClient.Request> calls=new ArrayList<>();
    long deadline=System.nanoTime()+20_000_000_000L;
