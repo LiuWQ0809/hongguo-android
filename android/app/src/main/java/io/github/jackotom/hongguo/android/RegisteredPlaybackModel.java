@@ -513,7 +513,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         JSONObject envelope;
         try { envelope = OfficialApiClient.parse(data); }
         catch (Exception invalid) { check(); throw new ModelError("App片源模型响应格式无效", "APP_INVALID_RESPONSE"); }
-        rejectTrial(envelope);
+        requirePlayback(envelope);
         if (!zero(envelope.opt("code")) || envelope.has("error_code") && !zero(envelope.opt("error_code")))
             // code!=0 is how a degraded identity is told no; the denial-rotation path
             // (BUSINESS_DENIED) treats it as transient. Trial markers below stay
@@ -523,18 +523,18 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         // layer; player/v1 groups the episode map under data["1004"].
         JSONObject dataObject = envelope.optJSONObject("data");
         if (dataObject == null) throw new ModelError("App接口未返回本集片源模型", "APP_INVALID_RESPONSE");
+        identity(dataObject, vid); requirePlayback(dataObject);
         JSONObject payload = dataObject.optJSONObject(vid);
         if (payload == null) { JSONObject grouped = dataObject.optJSONObject("1004"); if (grouped != null) payload = grouped.optJSONObject(vid); }
         if (payload == null) payload = dataObject.optJSONObject("video_model_data") != null ? dataObject.optJSONObject("video_model_data").optJSONObject(vid) : null;
         if (payload == null) throw new ModelError("App接口未返回本集片源模型", "APP_INVALID_RESPONSE");
-        identity(envelope, vid); identity(dataObject, vid); identity(payload, vid);
-        rejectTrial(dataObject); rejectTrial(payload);
+        identity(envelope, vid); identity(payload, vid); requirePlayback(payload);
         Object raw = payload.opt("video_model");
         JSONObject model;
         if (raw instanceof JSONObject) model = (JSONObject) raw;
         else if (raw instanceof String) { try { model = OfficialApiClient.parse(((String) raw).getBytes(StandardCharsets.UTF_8)); } catch (Exception invalid) { throw new ModelError("App片源模型响应格式无效", "APP_INVALID_RESPONSE"); } }
         else throw new ModelError("App接口未返回本集片源模型", "APP_INVALID_RESPONSE");
-        identity(model, vid); rejectTrial(model);
+        identity(model, vid); requirePlayback(model);
         if (splitOnly(model)) {
             JSONObject alternate = compatibleModel(model, vid, deadline, false);
             if (alternate != null) return alternate;
@@ -573,7 +573,10 @@ final class RegisteredPlaybackModel implements AutoCloseable {
                 JSONObject reply = AppTransport.request(request);
                 traceV5("compatible model vid=" + vid + " http=" + reply.optInt("status"));
                 if (reply.optInt("status") != 200) continue;
-                JSONObject result = adoptCompatibility(new JSONObject(reply.optString("body")), model, vid);
+                JSONObject alternate = verifiedCompatibility(new JSONObject(reply.optString("body")), model, vid);
+                if (alternate == null) continue;
+                if (!negotiateCodec && splitOnly(alternate)) return compatibleModel(model, vid, deadline, true);
+                JSONObject result = projectCompatibility(alternate);
                 if (result != null) return result;
             } catch (Exception error) {
                 check();
@@ -593,15 +596,23 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         return address + "?" + (params.length() == 0 ? "" : params + "&");
     }
     static JSONObject adoptCompatibility(JSONObject outer, JSONObject model, String vid) throws Exception {
+        JSONObject alternate = verifiedCompatibility(outer, model, vid);
+        return alternate == null ? null : projectCompatibility(alternate);
+    }
+    private static JSONObject verifiedCompatibility(JSONObject outer, JSONObject model, String vid) throws Exception {
         JSONObject info = outer.optJSONObject("video_info");
         JSONObject alternate = info == null ? null : info.optJSONObject("data");
-        if (alternate == null || !sameVod(model, alternate)) return null;
         for (JSONObject level : new JSONObject[]{outer, info, alternate}) {
+            if (level == null) continue;
             identity(level, vid);
-            rejectTrial(level);
+            requirePlayback(level);
             for (String code : new String[]{"Code", "code", "error_code"})
                 if (level.has(code) && !zero(level.opt(code))) return null;
         }
+        return alternate != null && sameVod(model, alternate) ? alternate : null;
+    }
+    private static JSONObject projectCompatibility(JSONObject alternate) throws Exception {
+        if (splitOnly(alternate)) return null;
         JSONObject result = project(alternate);
         JSONArray tracks = result.getJSONArray("video_list");
         if (!nativeCodecPresent(tracks)) return null;
@@ -649,7 +660,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
     }
     /** SaaSVideoModelData carries this outside video_model. Do not discard a
      * positive trial verdict while projecting the inner playback model. */
-    private static void rejectTrial(JSONObject object) throws IOException {
+    private static void requirePlayback(JSONObject object) throws IOException {
         for (String name : new String[]{"can_play", "has_permission"}) {
             String flag = object.optString(name, "").trim();
             if ("false".equalsIgnoreCase(flag) || "0".equals(flag))
