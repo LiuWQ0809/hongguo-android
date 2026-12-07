@@ -109,6 +109,14 @@ public final class RegisteredPlaybackModelTest {
     check(calls.get()==3&&registrations.get()==1,"well-formed empty results never rotate identities");
    }
   });
+  group("an unsupported split representation falls back to a verified muxed model",()->{
+   AtomicInteger calls=new AtomicInteger();
+   JSONObject split=new JSONObject().put("dynamic_video",new JSONObject()).put("video_duration",120);
+   RegisteredPlaybackModel op=operation(r->registration(),r->response(200,
+     calls.incrementAndGet()<3?tabEnvelope(VID,split):tabEnvelope(VID,model())));
+   check(op.fetch(VID).getJSONObject("video_model").has("video_list")&&calls.get()==3,
+     "a split-only reply may recover without retrying the identity");
+  });
   group("unsupported model gets one normal v1 lookup on the same identity and deadline",()->{
    List<OfficialApiClient.Request> calls=new ArrayList<>();
    long deadline=System.nanoTime()+20_000_000_000L;
@@ -402,7 +410,7 @@ group("only media projection reaches RPC and source objects are deeply isolated"
     AtomicInteger registrations=new AtomicInteger(),requests=new AtomicInteger();RegisteredPlaybackModel op=operation(r->{registrations.incrementAndGet();return registration();},r->{requests.incrementAndGet();return response(200,trialBody.toString());});
     if(Boolean.FALSE.equals(flag)){check(op.fetch(VID).has("video_model"),"explicit non-trial marker succeeds at "+location);}
     else {Exception failure=reject(()->op.fetch(VID));check(failure instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)failure).code.equals(Boolean.TRUE.equals(flag)?"BUSINESS_REJECTED":"APP_INVALID_RESPONSE"),"trial or malformed marker never publishes model at "+location+": "+flag);}
-    check(registrations.get()==1&&requests.get()==(Boolean.FALSE.equals(flag)?1:2),"trial handling never retries registration; tab leads and POST is the only fallback");
+    check(registrations.get()==1&&requests.get()==(flag instanceof Boolean?1:2),"explicit trial or non-trial flags settle on the first route");
    }
   });
   group("string JSON and object-keyed quality models normalize without fallback network",()->{for(boolean text:new boolean[]{false,true}){JSONObject m=model();if(!text)m.put("video_list",new JSONObject().put("video_1",m.getJSONArray("video_list").get(0)));Object value=text?m.toString():m;String body=new JSONObject().put("code","0").put("data",new JSONObject().put(VID,new JSONObject().put("video_model",value))).toString();JSONObject result=operation(r->registration(),r->response(200,body)).fetch(VID);check(result.getJSONObject("video_model").getJSONArray("video_list").length()==1,"either upstream quality shape supported");}});

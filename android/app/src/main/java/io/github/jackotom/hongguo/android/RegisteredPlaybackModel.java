@@ -234,12 +234,16 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             try { modelTransport.close(); } catch (RuntimeException ignored) { }
         }
     }
-    /** Empty 200s and HTTP refusals are transient endpoint routing; business denials and
-     * malformed models stay terminal for the alternate form as well. */
     private static final String MISSING_MODEL = "APP_MODEL_MISSING";
+    private static final String SPLIT_MODEL = "APP_SPLIT_UNSUPPORTED";
 
+    private static boolean incompleteModel(ModelError failure) {
+        return MISSING_MODEL.equals(failure.code) || SPLIT_MODEL.equals(failure.code);
+    }
+
+    /** A valid but incomplete model may recover on a different route for the same episode. */
     private static boolean recoverable(ModelError failure) {
-        return "APP_EMPTY_RESPONSE".equals(failure.code) || "HTTP_ERROR".equals(failure.code) || MISSING_MODEL.equals(failure.code);
+        return "APP_EMPTY_RESPONSE".equals(failure.code) || "HTTP_ERROR".equals(failure.code) || incompleteModel(failure);
     }
     /** The SDK route's answer, projected like the ladder's, or null for the ladder to take over.
      * Cancellation, deadline, service backoff and trial-only verdicts are terminal and surface
@@ -337,34 +341,34 @@ final class RegisteredPlaybackModel implements AutoCloseable {
     }
 
     private ModelSelection resolve(String did, String iid, String cdid, String vid, String cookies) throws Exception {
-        ModelError missing = null;
+        ModelError incomplete = null;
         if (preloadEnabled) {
             try { return new ModelSelection(playerV5(did, iid, cdid, vid, true), true); }
             catch (ModelError failed) {
                 check();
                 if (!recoverable(failed) && !"ECONNREFUSED".equals(failed.code)) throw failed;
-                if (MISSING_MODEL.equals(failed.code)) missing = failed;
+                if (incompleteModel(failed)) incomplete = failed;
             } catch (IOException failed) { check(); }
         }
         try { return new ModelSelection(videoTabV5(did, iid, cdid, vid), true); }
         catch (ModelError tabFailure) {
             check();
             if ("BUSINESS_REJECTED".equals(tabFailure.code)) throw tabFailure;
-            if (MISSING_MODEL.equals(tabFailure.code)) missing = tabFailure;
+            if (incompleteModel(tabFailure)) incomplete = tabFailure;
         } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
         try { return new ModelSelection(playerV1(did, iid, cdid, vid), false); }
         catch (ModelError postFailure) {
             check();
-            if (MISSING_MODEL.equals(postFailure.code)) missing = postFailure;
+            if (incompleteModel(postFailure)) incomplete = postFailure;
             else if (!"APP_EMPTY_RESPONSE".equals(postFailure.code)) throw postFailure;
         }
         try { return new ModelSelection(videoTab(did, iid, cdid, vid, cookies), false); }
         catch (ModelError tabFailure) {
             check();
             if ("BUSINESS_REJECTED".equals(tabFailure.code)) throw tabFailure;
-            if (MISSING_MODEL.equals(tabFailure.code)) missing = tabFailure;
+            if (incompleteModel(tabFailure)) incomplete = tabFailure;
         } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
-        if (missing != null) throw missing;
+        if (incomplete != null) throw incomplete;
         return null;
     }
     /** Anonymous v5 player profile from OOIUa/hongguo-android c0821c6. */
@@ -549,7 +553,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         if (splitOnly(model)) {
             JSONObject alternate = compatibleModel(model, vid, deadline, false);
             if (alternate != null) return alternate;
-            throw new ModelError("App接口暂未提供本集兼容的音视频合流片源", "QUALITY_UNAVAILABLE");
+            throw new ModelError("App接口暂未提供本集兼容的音视频合流片源", SPLIT_MODEL);
         }
         JSONObject projected = project(model);
         if (byteVc2Only(projected.getJSONArray("video_list"))) {
