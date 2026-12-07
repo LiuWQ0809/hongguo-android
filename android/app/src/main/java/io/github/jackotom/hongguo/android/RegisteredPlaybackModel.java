@@ -360,7 +360,8 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         catch (ModelError postFailure) {
             check();
             if (incompleteModel(postFailure)) incomplete = postFailure;
-            else if (!"APP_EMPTY_RESPONSE".equals(postFailure.code)) throw postFailure;
+            else if (!"APP_EMPTY_RESPONSE".equals(postFailure.code)
+                && !(incomplete != null && "ECONNREFUSED".equals(postFailure.code))) throw postFailure;
         }
         try { return new ModelSelection(videoTab(did, iid, cdid, vid, cookies), false); }
         catch (ModelError tabFailure) {

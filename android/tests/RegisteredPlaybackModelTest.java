@@ -109,6 +109,16 @@ public final class RegisteredPlaybackModelTest {
     check(calls.get()==3&&registrations.get()==1,"well-formed empty results never rotate identities");
    }
   });
+  group("a connection failure after an empty model still allows the last known route",()->{
+   AtomicInteger calls=new AtomicInteger();
+   JSONObject found=model();
+   RegisteredPlaybackModel op=operation(r->registration(),r->{
+    int attempt=calls.incrementAndGet();
+    if(attempt==2) throw new ConnectException("fixture connection refusal");
+    return response(200,attempt==3?tabEnvelope(VID,found):"{\"code\":0,\"data\":{}}");
+   });
+   check(op.fetch(VID).has("video_model")&&calls.get()==3,"last route recovers on the same identity");
+  });
   group("an unsupported split representation falls back to a verified muxed model",()->{
    AtomicInteger calls=new AtomicInteger();
    JSONObject split=new JSONObject().put("dynamic_video",new JSONObject()).put("video_duration",120);
