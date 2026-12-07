@@ -236,8 +236,10 @@ final class RegisteredPlaybackModel implements AutoCloseable {
     }
     /** Empty 200s and HTTP refusals are transient endpoint routing; business denials and
      * malformed models stay terminal for the alternate form as well. */
+    private static final String MISSING_MODEL = "APP_MODEL_MISSING";
+
     private static boolean recoverable(ModelError failure) {
-        return "APP_EMPTY_RESPONSE".equals(failure.code) || "HTTP_ERROR".equals(failure.code);
+        return "APP_EMPTY_RESPONSE".equals(failure.code) || "HTTP_ERROR".equals(failure.code) || MISSING_MODEL.equals(failure.code);
     }
     /** The SDK route's answer, projected like the ladder's, or null for the ladder to take over.
      * Cancellation, deadline, service backoff and trial-only verdicts are terminal and surface
@@ -335,28 +337,34 @@ final class RegisteredPlaybackModel implements AutoCloseable {
     }
 
     private ModelSelection resolve(String did, String iid, String cdid, String vid, String cookies) throws Exception {
+        ModelError missing = null;
         if (preloadEnabled) {
             try { return new ModelSelection(playerV5(did, iid, cdid, vid, true), true); }
             catch (ModelError failed) {
                 check();
                 if (!recoverable(failed) && !"ECONNREFUSED".equals(failed.code)) throw failed;
+                if (MISSING_MODEL.equals(failed.code)) missing = failed;
             } catch (IOException failed) { check(); }
         }
         try { return new ModelSelection(videoTabV5(did, iid, cdid, vid), true); }
         catch (ModelError tabFailure) {
             check();
             if ("BUSINESS_REJECTED".equals(tabFailure.code)) throw tabFailure;
+            if (MISSING_MODEL.equals(tabFailure.code)) missing = tabFailure;
         } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
         try { return new ModelSelection(playerV1(did, iid, cdid, vid), false); }
         catch (ModelError postFailure) {
             check();
-            if (!"APP_EMPTY_RESPONSE".equals(postFailure.code)) throw postFailure;
+            if (MISSING_MODEL.equals(postFailure.code)) missing = postFailure;
+            else if (!"APP_EMPTY_RESPONSE".equals(postFailure.code)) throw postFailure;
         }
         try { return new ModelSelection(videoTab(did, iid, cdid, vid, cookies), false); }
         catch (ModelError tabFailure) {
             check();
             if ("BUSINESS_REJECTED".equals(tabFailure.code)) throw tabFailure;
+            if (MISSING_MODEL.equals(tabFailure.code)) missing = tabFailure;
         } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
+        if (missing != null) throw missing;
         return null;
     }
     /** Anonymous v5 player profile from OOIUa/hongguo-android c0821c6. */
@@ -527,7 +535,10 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         JSONObject payload = dataObject.optJSONObject(vid);
         if (payload == null) { JSONObject grouped = dataObject.optJSONObject("1004"); if (grouped != null) payload = grouped.optJSONObject(vid); }
         if (payload == null) payload = dataObject.optJSONObject("video_model_data") != null ? dataObject.optJSONObject("video_model_data").optJSONObject(vid) : null;
-        if (payload == null) throw new ModelError("App接口未返回本集片源模型", "APP_INVALID_RESPONSE");
+        if (payload == null) {
+            if (dataObject.length() == 0) throw new ModelError("红果暂未提供本集片源模型", MISSING_MODEL);
+            throw new ModelError("App接口未返回本集片源模型", "APP_INVALID_RESPONSE");
+        }
         identity(envelope, vid); identity(payload, vid); requirePlayback(payload);
         Object raw = payload.opt("video_model");
         JSONObject model;

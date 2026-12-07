@@ -93,6 +93,22 @@ public final class RegisteredPlaybackModelTest {
    check(result instanceof RegisteredPlaybackModel.ModelError&&"BUSINESS_REJECTED".equals(((RegisteredPlaybackModel.ModelError)result).code)
       &&calls.get()==1,"explicit denial is terminal");
   });
+  group("an empty episode map can recover on the same identity",()->{
+   for(boolean available:new boolean[]{true,false}){
+    AtomicInteger calls=new AtomicInteger(), registrations=new AtomicInteger();
+    RegisteredPlaybackModel op=operation(r->{registrations.incrementAndGet();return registration();},r->{
+     int attempt=calls.incrementAndGet();
+     return response(200,attempt==3&&available?tabEnvelope(VID,model()):"{\"code\":0,\"data\":{}}");
+    });
+    if(available) check(op.fetch(VID).has("video_model"),"same episode recovers on the final endpoint");
+    else{
+     Exception error=reject(()->op.fetch(VID));
+     check(error instanceof RegisteredPlaybackModel.ModelError&&"APP_MODEL_MISSING".equals(((RegisteredPlaybackModel.ModelError)error).code),
+       "a valid empty episode map stays a distinct failure");
+    }
+    check(calls.get()==3&&registrations.get()==1,"well-formed empty results never rotate identities");
+   }
+  });
   group("unsupported model gets one normal v1 lookup on the same identity and deadline",()->{
    List<OfficialApiClient.Request> calls=new ArrayList<>();
    long deadline=System.nanoTime()+20_000_000_000L;
