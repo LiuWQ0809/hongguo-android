@@ -1,8 +1,12 @@
 package io.github.jackotom.hongguo.android;
 
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.media.AudioManager;
+import android.os.Build;
 import android.os.IBinder;
 import android.media.MediaPlayer;
 import android.media.MediaMetadata;
@@ -35,6 +39,12 @@ public final class BackgroundPlaybackService extends Service {
     private boolean ready;
     private PlaybackCuts cuts = PlaybackCuts.DEFAULT;
     private int loadGeneration;
+    private final BroadcastReceiver audioOutputReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) setPaused(true);
+        }
+    };
+
     private final Runnable checkpoint = new Runnable() {
         @Override public void run() {
             savePosition();
@@ -115,6 +125,13 @@ public final class BackgroundPlaybackService extends Service {
             service.clearSession();
             service.stopSelf();
         }
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(audioOutputReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(audioOutputReceiver, filter);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -351,6 +368,7 @@ public final class BackgroundPlaybackService extends Service {
     }
 
     @Override public void onDestroy() {
+        unregisterReceiver(audioOutputReceiver);
         clearSession();
         resolver.shutdownNow();
         super.onDestroy();
