@@ -60,6 +60,14 @@ public final class NativeDirectoryFallbackTest {
             second -> { require(second == deadline); return extension; }) == extension);
         require(NativeDirectoryFallback.read(deadline, first -> partial, second -> conflict) == partial);
         require(NativeDirectoryFallback.read(deadline, first -> { throw new SocketTimeoutException(); }, second -> extension) == extension);
+        long foregroundDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(14);
+        require(NativeDirectoryFallback.read(foregroundDeadline, first -> {
+            require(foregroundDeadline - first == TimeUnit.SECONDS.toNanos(6));
+            throw new SocketTimeoutException();
+        }, second -> {
+            require(second == foregroundDeadline);
+            return extension;
+        }) == extension);
         require(NativeDirectoryFallback.read(deadline, first -> PassportJson.parse(new byte[0]),
             second -> extension) == extension);
         for (byte[] invalid : new byte[][]{new byte[]{'{'},

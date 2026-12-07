@@ -10,8 +10,9 @@ final class NativeDirectoryFallback {
 
     static JSONObject read(long deadline, Directory preload, Directory detail) throws Exception {
         long now = System.nanoTime();
-        long preloadDeadline = deadline - now > TimeUnit.SECONDS.toNanos(5)
-            ? deadline - TimeUnit.SECONDS.toNanos(3) : deadline;
+        long available = deadline - now;
+        long alternateBudget = TimeUnit.SECONDS.toNanos(available >= TimeUnit.SECONDS.toNanos(12) ? 6 : 3);
+        long preloadDeadline = available > TimeUnit.SECONDS.toNanos(5) ? deadline - alternateBudget : deadline;
         JSONObject partial = null;
         Exception missing = null;
         checkCancelled();
