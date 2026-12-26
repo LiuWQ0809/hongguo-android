@@ -119,6 +119,14 @@ public final class RegisteredPlaybackModelTest {
    });
    check(op.fetch(VID).has("video_model")&&calls.get()==3,"last route recovers on the same identity");
   });
+  group("分轨不兼容的提示不会被后续空目录覆盖",()->{
+   AtomicInteger calls=new AtomicInteger();
+   JSONObject split=new JSONObject().put("dynamic_video",new JSONObject());
+   Exception error=reject(()->operation(r->registration(),r->response(200,
+       calls.incrementAndGet()==1?tabEnvelope(VID,split):"{\"code\":0,\"data\":{}}")).fetch(VID));
+   check(error instanceof RegisteredPlaybackModel.ModelError&&"APP_SPLIT_UNSUPPORTED".equals(((RegisteredPlaybackModel.ModelError)error).code)
+       &&error.getMessage().contains("分轨")&&calls.get()==3,"应展示准确原因并结束取源");
+  });
   group("an unsupported split representation falls back to a verified muxed model",()->{
    AtomicInteger calls=new AtomicInteger();
    JSONObject split=new JSONObject().put("dynamic_video",new JSONObject()).put("video_duration",120);

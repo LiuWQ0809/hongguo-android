@@ -219,6 +219,11 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         return MISSING_MODEL.equals(failure.code) || SPLIT_MODEL.equals(failure.code);
     }
 
+    private static ModelError describeIncomplete(ModelError previous, ModelError current) {
+        if (previous != null && SPLIT_MODEL.equals(previous.code)) return previous;
+        return incompleteModel(current) ? current : previous;
+    }
+
     private static boolean stopForService(ModelError failure) {
         return "BUSINESS_DENIED".equals(failure.code) || "BUSINESS_REJECTED".equals(failure.code)
             || "APP_SERVICE_BACKOFF".equals(failure.code);
@@ -330,12 +335,12 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         catch (ModelError tabFailure) {
             check();
             if (stopForService(tabFailure)) throw tabFailure;
-            if (incompleteModel(tabFailure)) incomplete = tabFailure;
+            incomplete = describeIncomplete(incomplete, tabFailure);
         } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
         try { return new ModelSelection(playerV1(did, iid, cdid, vid), false); }
         catch (ModelError postFailure) {
             check();
-            if (incompleteModel(postFailure)) incomplete = postFailure;
+            if (incompleteModel(postFailure)) incomplete = describeIncomplete(incomplete, postFailure);
             else if (!"APP_EMPTY_RESPONSE".equals(postFailure.code)
                 && !(incomplete != null && "ECONNREFUSED".equals(postFailure.code))) throw postFailure;
         }
@@ -343,7 +348,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         catch (ModelError tabFailure) {
             check();
             if (stopForService(tabFailure)) throw tabFailure;
-            if (incompleteModel(tabFailure)) incomplete = tabFailure;
+            incomplete = describeIncomplete(incomplete, tabFailure);
         } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
         if (incomplete != null) throw incomplete;
         return null;
@@ -507,7 +512,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         catch (Exception invalid) { check(); throw new ModelError("App片源模型响应格式无效", "APP_INVALID_RESPONSE"); }
         requirePlayback(envelope);
         if (!zero(envelope.opt("code")) || envelope.has("error_code") && !zero(envelope.opt("error_code")))
-            throw new ModelError("App接口暂未提供本集播放信息", "BUSINESS_DENIED");
+            throw new ModelError("红果暂未提供本集的播放信息。", "BUSINESS_DENIED");
         // The legacy POST nests the entry under data[vid]; video_tab adds one more video_model_data
         // layer; player/v1 groups the episode map under data["1004"].
         JSONObject dataObject = envelope.optJSONObject("data");
@@ -517,7 +522,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         if (payload == null) { JSONObject grouped = dataObject.optJSONObject("1004"); if (grouped != null) payload = grouped.optJSONObject(vid); }
         if (payload == null) payload = dataObject.optJSONObject("video_model_data") != null ? dataObject.optJSONObject("video_model_data").optJSONObject(vid) : null;
         if (payload == null) {
-            if (dataObject.length() == 0) throw new ModelError("红果暂未提供本集片源模型", MISSING_MODEL);
+            if (dataObject.length() == 0) throw new ModelError("暂未取得本集的播放地址，请稍后重试或选择其他集。", MISSING_MODEL);
             throw new ModelError("App接口未返回本集片源模型", "APP_INVALID_RESPONSE");
         }
         identity(envelope, vid); identity(payload, vid); requirePlayback(payload);
@@ -530,7 +535,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         if (splitOnly(model)) {
             JSONObject alternate = compatibleModel(model, vid, deadline, false);
             if (alternate != null) return alternate;
-            throw new ModelError("App接口暂未提供本集兼容的音视频合流片源", SPLIT_MODEL);
+            throw new ModelError("本集只有分轨音视频，当前播放器暂不支持此格式。请先选择其他集。", SPLIT_MODEL);
         }
         JSONObject projected = project(model);
         if (byteVc2Only(projected.getJSONArray("video_list"))) {
