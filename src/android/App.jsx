@@ -1480,10 +1480,14 @@ function Detail({ seed, initialVid, resumeIntent, library, onBack, onOpen, onLib
       try {
         const options = await nativeCall('getPlaybackOptions');
         if (batchStop.current || !mounted.current) { setBatch(previous => previous && { ...previous, running: false, stopped: true }); return; }
-        const video = await source.playback(item.seriesId, target.vid, { quality: options.quality });
-        if (batchStop.current || !mounted.current) { setBatch(previous => previous && { ...previous, running: false, stopped: true }); return; }
-        const playInfo = { ...video, contentKey: video.contentKey ?? null, source: video.source || 'web', codec: video.codec || '', userAgent: video.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36', referer: video.referer ?? (['app', 'api'].includes(video.source) ? '' : 'https://hongguoduanju.com/'), vid: target.vid };
-        await nativeCall('download', { series: compactSeries(item), episode: compactEpisode(target), quality: options.quality, speed: options.speed, url: playInfo.url, playInfo }, 90000);
+        if (!isTv) {
+          await nativeCall('download', { series: compactSeries(item), episode: compactEpisode(target), quality: options.quality });
+        } else {
+          const video = await source.playback(item.seriesId, target.vid, { quality: options.quality });
+          if (batchStop.current || !mounted.current) { setBatch(previous => previous && { ...previous, running: false, stopped: true }); return; }
+          const playInfo = { ...video, contentKey: video.contentKey ?? null, source: video.source || 'web', codec: video.codec || '', userAgent: video.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36', referer: video.referer ?? (['app', 'api'].includes(video.source) ? '' : 'https://hongguoduanju.com/'), vid: target.vid };
+          await nativeCall('download', { series: compactSeries(item), episode: compactEpisode(target), quality: options.quality, speed: options.speed, url: playInfo.url, playInfo }, 90000);
+        }
         setBatch(previous => previous && { ...previous, done: previous.done + 1 });
       } catch (error) {
         failed = [...failed, { index: target.index, reason: errorText(error) }];
@@ -1521,7 +1525,7 @@ function Detail({ seed, initialVid, resumeIntent, library, onBack, onOpen, onLib
         // discovery and history navigation must not delay play or extend its queue.
         assertPlaybackRequestSize(params);
         dispatchedPlay.current = request; setPlayDispatched(true); onSeasonLock(true);
-      } else {
+      } else if (isTv) {
         // Manual downloads keep their exact chosen quality and existing model.
         const video = await source.playback(item.seriesId, target.vid, { quality: options.quality });
         if (!current()) return;
@@ -1530,7 +1534,7 @@ function Detail({ seed, initialVid, resumeIntent, library, onBack, onOpen, onLib
       }
       const result = await nativeCall(action, params);
       if (current() && action === "play" && resumeIntent?.direct && result?.started) onBack();
-      if (current() && action === 'download') notify(`第 ${target.index} 集已加入系统下载`);
+      if (current() && action === 'download') notify(`第 ${target.index} 集已加入下载队列`);
     } catch (error) { if (current()) { const text = errorText(error); setOpError({ text: /HTTP\s*404/i.test(text) ? '官网当前未提供本集片源（HTTP 404）。公开网页片源与官方 App 的剧集范围可能不同。' : text, action, episode: target }); } }
     finally {
       if (dispatchedPlay.current === request) { dispatchedPlay.current = null; if (mounted.current) setPlayDispatched(false); }

@@ -614,6 +614,13 @@ final class NativeBridge {
             }
             case "download": {
                 JSONObject series = LibraryStore.series(params.getJSONObject("series")), episode = LibraryStore.episode(params.getJSONObject("episode"));
+                if (!BuildConfig.IS_TV) {
+                    if (params.has("url") || params.has("playInfo")) throw new JSONException("下载任务只接受原生分集");
+                    String quality = PlayerOptions.quality(params.getString("quality"));
+                    long downloadId = OfflineDownloadQueue.get(activity).enqueue(series, episode, quality);
+                    respond(id, new JSONObject().put("id", downloadId), null);
+                    break;
+                }
                 if (store.downloads().length() >= 200) throw new Exception("下载记录已达 200 条上限");
                 JSONObject info = params.optJSONObject("playInfo");
                 if (info == null) info = new JSONObject().put("url", LibraryStore.text(params, "url", 4096)).put("vid", episode.getString("vid")).put("source", "web");
@@ -631,11 +638,6 @@ final class NativeBridge {
                 PlayerOptions.validateSpeed(params.getDouble("speed"));
                 PlaybackSources.Plan plan = PlaybackSources.register(info, episode.getString("vid"), true);
                 String url = plan.url;
-                if (!BuildConfig.IS_TV) {
-                    long downloadId = OfflineDownloadQueue.get(activity).enqueue(series, episode, plan);
-                    respond(id, new JSONObject().put("id", downloadId), null);
-                    break;
-                }
                 if (plan.guestPlayback) { downloadPrepared(id, series, episode, plan); break; }
                 if (!plan.source.equals("web")) { downloadPrepared(id, series, episode, plan); break; }
                 if (Uri.parse(url).getPath() != null && Uri.parse(url).getPath().toLowerCase(Locale.ROOT).endsWith(".m3u8")) throw new Exception("当前为流式播放列表，请在线播放；下载支持完整视频文件");

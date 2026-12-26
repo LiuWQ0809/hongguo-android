@@ -21,12 +21,11 @@ final class OfflineDownloadQueue {
         pump();
     }
 
-    synchronized long enqueue(JSONObject series, JSONObject episode, PlaybackSources.Plan plan) throws Exception {
+    synchronized long enqueue(JSONObject series, JSONObject episode, String quality) throws Exception {
         if (data.jobs.size() + data.library.downloads().length() >= 200) throw new IOException("下载记录已达 200 条上限");
         long id = FIRST_ID + System.currentTimeMillis();
         while (data.jobs.containsKey(id) || data.library.download(id) != null) id++;
-        var job = new OfflineDownloadJob(id, series, episode, plan.requestedQuality);
-        job.plan = plan;
+        var job = new OfflineDownloadJob(id, series, episode, PlayerOptions.quality(quality));
         data.save(job, "pending"); data.jobs.put(id, job); pump();
         return id;
     }
