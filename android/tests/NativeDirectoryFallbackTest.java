@@ -88,6 +88,15 @@ public final class NativeDirectoryFallbackTest {
             NativeDirectoryFallback.read(deadline, first -> partial, second -> { throw new InterruptedIOException("fixture"); });
             throw new AssertionError("cancellation must stay terminal even with partial data");
         } catch (InterruptedIOException expected) { require("fixture".equals(expected.getMessage())); }
+        for (Exception terminal : new Exception[]{new IOException("业务拒绝"), new IOException("分集身份冲突"),
+                new InterruptedException("用户取消"), new javax.net.ssl.SSLException("证书无效")}) {
+            try {
+                NativeDirectoryFallback.read(deadline, first -> partial, second -> { throw terminal; });
+                throw new AssertionError("不能用已有分集掩盖错误");
+            } catch (Exception expected) { require(expected == terminal); }
+        }
+        require(NativeDirectoryFallback.read(deadline, first -> partial,
+            second -> { throw new java.io.EOFException("临时空响应"); }) == partial);
         JSONArray episodes = extension.getJSONArray("episodes");
         require(episodes.getJSONObject(1).getInt("index") == 4);
         require(!episodes.getJSONObject(1).getBoolean("webAvailable"));

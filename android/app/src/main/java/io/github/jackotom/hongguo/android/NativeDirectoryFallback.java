@@ -25,8 +25,7 @@ final class NativeDirectoryFallback {
             if (partial.optInt("episodeCount") <= partial.getJSONArray("episodes").length()) return partial;
         } catch (Exception failure) {
             checkCancelled();
-            if (!(failure instanceof NativeSeriesDetail.MissingDirectory || failure instanceof SocketTimeoutException ||
-                    failure instanceof SocketException || failure instanceof UnknownHostException || failure instanceof EOFException)) throw failure;
+            if (!temporary(failure)) throw failure;
             missing = failure;
         }
         checkCancelled();
@@ -41,12 +40,15 @@ final class NativeDirectoryFallback {
             return partial == null || NativeSeriesDetail.addsEpisodes(partial, candidate) ? candidate : partial;
         } catch (Exception failure) {
             checkCancelled();
-            if (failure instanceof InterruptedException ||
-                    failure instanceof InterruptedIOException && !(failure instanceof SocketTimeoutException)) throw failure;
-            if (partial != null) return partial;
+            if (partial != null && temporary(failure)) return partial;
             if (missing != null && missing != failure) failure.addSuppressed(missing);
             throw failure;
         }
+    }
+
+    static boolean temporary(Exception failure) {
+        return failure instanceof NativeSeriesDetail.MissingDirectory || failure instanceof SocketTimeoutException ||
+            failure instanceof SocketException || failure instanceof UnknownHostException || failure instanceof EOFException;
     }
 
     private static void checkCancelled() throws InterruptedIOException {
