@@ -198,19 +198,11 @@ public final class RegisteredPlaybackModelTest {
    calls.set(0);Exception fallback=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET"))return response(200,"");throw new ConnectException("synthetic fallback refusal");}).fetch(VID));
    check(fallback instanceof RegisteredPlaybackModel.ModelError&&"ECONNREFUSED".equals(((RegisteredPlaybackModel.ModelError)fallback).code)&&calls.get()==2,"empty tab falls through to the POST and its refusal stays typed and terminal");
   });
-  group("取源 GET 与 POST 均保留系统完整地址列表",()->{
-   AtomicInteger engines=new AtomicInteger();List<InetAddress>pins=new ArrayList<>();
-   RegisteredPlaybackModel.ModelHttpTransport.Engine engine=(uri,r,timeout,pin)->{engines.incrementAndGet();pins.add(pin);return response(200,"{}");};
-   try(RegisteredPlaybackModel.ModelHttpTransport transport=new RegisteredPlaybackModel.ModelHttpTransport(engine)){
-    long deadline=System.nanoTime()+5_000_000_000L;
-    transport.execute(new OfficialApiClient.Request(RegisteredPlaybackModel.VIDEO_TAB_API+"?video_id="+VID,"GET",Collections.emptyMap(),new byte[0],deadline));
-    check(pins.get(0)==null,"GET never resolves/selects a singleton pin before OkHttp");
-    transport.execute(new OfficialApiClient.Request(PlaybackSignerV5.PLAYER_V1_API+"?x=1","POST",Collections.emptyMap(),new byte[]{1},deadline));
-    check(pins.get(1)==null,"v5 POST 使用完整地址列表");
-    transport.execute(new OfficialApiClient.Request(RegisteredPlaybackModel.API+"?x=1","POST",Collections.emptyMap(),new byte[]{1},deadline));
-    check(pins.get(2)==null&&engines.get()==3,"兼容请求使用完整地址列表，每次逻辑请求只交给网络层一次");
-   }
-   System.out.println("MODEL_DNS_POLICY_OK getPin=null postPin=null engineCalls=3 networkRequests=0");
+  group("取源保留系统完整地址列表及总超时",()->{
+   okhttp3.OkHttpClient client=RegisteredPlaybackModel.ModelHttpTransport.serviceClient(7000);
+   check(client.dns()==okhttp3.Dns.SYSTEM&&client.retryOnConnectionFailure(),"使用系统解析和连接级回退");
+   check(client.connectTimeoutMillis()==2400&&client.callTimeoutMillis()==7000,"单一不可达地址不应耗尽整次请求");
+   check(RegisteredPlaybackModel.ModelHttpTransport.serviceClient(450).connectTimeoutMillis()==450,"短预算不会被延长");
   });
   group("zero-byte gzip headers preserve empty-model and backoff classification",()->{
    RegisteredPlaybackModel.resetRotationQuotaForTest();
@@ -493,7 +485,7 @@ group("only media projection reaches RPC and source objects are deeply isolated"
    String getUrl=RegisteredPlaybackModel.VIDEO_TAB_API+"?video_id="+VID+"&x=%2B",postUrl=RegisteredPlaybackModel.API+"?aid=8662&x=%20",playerUrl=PlaybackSignerV5.PLAYER_V1_API+"?aid=8662&x=%20";
    Map<String,String> tabHeaders=Collections.singletonMap("X-Argus","fixture-tab-signature");
    Map<String,String> postHeaders=new LinkedHashMap<>();postHeaders.put("Content-Encoding","gzip");postHeaders.put("X-SS-STUB","fixture-body-signature");
-   RegisteredPlaybackModel.ModelHttpTransport.Engine fake=(uri,request,timeoutMs,pin)->{
+   RegisteredPlaybackModel.ModelHttpTransport.Engine fake=(uri,request,timeoutMs)->{
     wire.add(new String[]{request.method,uri.toString(),new String(request.body,StandardCharsets.UTF_8),request.headers.toString(),Integer.toString(timeoutMs)});
     if(request.method.equals("GET"))return new OfficialApiClient.Response(404,Collections.emptyMap(),new byte[0]);
     return new OfficialApiClient.Response(200,Collections.singletonMap("Content-Type",Collections.singletonList("application/json")),reply);

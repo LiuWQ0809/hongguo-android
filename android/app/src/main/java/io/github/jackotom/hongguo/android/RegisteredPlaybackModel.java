@@ -714,11 +714,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         return output.toByteArray();
     }
     static final class ModelHttpTransport implements OfficialApiClient.Transport {
-        /** Wire engine seam: production runs OkHttp (the v5 endpoint hollows plain
-         * HttpURLConnection requests — HTTP/1.1 without ALPN — with empty 200s, while
-         * OkHttp's h2 clients are answered); tests inject a capturing fake. The pin is the
-         * CDN node this attempt targets (null = system resolution). */
-        interface Engine { OfficialApiClient.Response call(URI uri, OfficialApiClient.Request request, int timeoutMs, java.net.InetAddress pin) throws Exception; }
+        interface Engine { OfficialApiClient.Response call(URI uri, OfficialApiClient.Request request, int timeoutMs) throws Exception; }
         private final Engine engine;
         // One lookup owns its calls, while SHARED_CLIENT still owns the shared h2 pool.
         // The same monitor serializes close and registration: a call created while
@@ -755,23 +751,20 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             if (closed || Thread.currentThread().isInterrupted()) throw new InterruptedIOException("App片源请求已取消");
             if (System.nanoTime() >= deadline) throw new SocketTimeoutException("App片源请求总等待超时");
         }
-        // All requests retain the full address list selected by Android and OkHttp.
-        private OfficialApiClient.Response productionOkhttpCall(URI uri, OfficialApiClient.Request request, int timeoutMs, java.net.InetAddress pin) throws Exception {
-            okhttp3.OkHttpClient.Builder client = SHARED_CLIENT.newBuilder()
-                .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS).readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-                .callTimeout(timeoutMs, TimeUnit.MILLISECONDS);
-            if (pin != null) {
-                client.dns(hostname -> {
-                    if (hostname.equals(uri.getHost())) return java.util.Collections.singletonList(pin);
-                    return java.util.Arrays.asList(java.net.InetAddress.getAllByName(hostname));
-                });
-            }
+        // Retain the full system DNS result. A single unreachable address must not strand the request.
+        static okhttp3.OkHttpClient serviceClient(int timeoutMs) {
+            return SHARED_CLIENT.newBuilder()
+                .connectTimeout(Math.min(timeoutMs, 2400), TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs, TimeUnit.MILLISECONDS).callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build();
+        }
+        private OfficialApiClient.Response productionOkhttpCall(URI uri, OfficialApiClient.Request request, int timeoutMs) throws Exception {
+            okhttp3.OkHttpClient client = serviceClient(timeoutMs);
             okhttp3.Request.Builder builder = new okhttp3.Request.Builder().url(uri.toURL());
             if (request.method.equals("POST")) builder.post(okhttp3.RequestBody.create(request.body));
             else builder.get();
             for (Map.Entry<String, String> header : request.headers.entrySet()) builder.header(header.getKey(), header.getValue());
             builder.header("Accept-Encoding", "gzip");
-            okhttp3.Call call = client.build().newCall(builder.build());
+            okhttp3.Call call = client.newCall(builder.build());
             return executeTrackedCall(call, request);
         }
         private OfficialApiClient.Response executeTrackedCall(okhttp3.Call call, OfficialApiClient.Request request) throws Exception {
@@ -812,7 +805,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             check(request.deadlineNanos); URI uri = validate(request);
             check(request.deadlineNanos); int timeout = (int) Math.max(1, Math.min(7000, TimeUnit.NANOSECONDS.toMillis(request.deadlineNanos - System.nanoTime())));
             try {
-                OfficialApiClient.Response response = engine.call(uri, request, timeout, null);
+                OfficialApiClient.Response response = engine.call(uri, request, timeout);
                 check(request.deadlineNanos);
                 return response;
             } catch (Exception failure) { check(request.deadlineNanos); throw failure; }
