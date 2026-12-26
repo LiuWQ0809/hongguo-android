@@ -78,6 +78,7 @@ class RegisteredPlaybackLookup {
  static JSONObject resolve(String sid,String vid,String quality,int ceiling,long timeoutMs){throw new AssertionError("lookup is owned by the source boundary in this fixture");}
 }
 class PlaybackSources {
+ static final class EmptyResponse extends IOException {}
  static void requireCurrentSource(String sid,String vid)throws IOException {if(sid!=null&&sid.matches("99[0-9]{8}")||vid!=null&&vid.matches("99[0-9]{12}"))throw new IOException("原黄果来源已移除");}
  interface NativeLookup {JSONObject lookup(String sid,String vid,String quality,int ceiling,long timeoutMs)throws Exception;}
  static final class QualityUnavailableException extends IOException {QualityUnavailableException(String m){super(m);}}
@@ -89,7 +90,7 @@ class PlaybackSources {
  static Plan recover(String sid,String vid,String q,boolean web)throws Exception{int index=calls.size();try{return resolve(sid,vid,q);}finally{if(calls.size()>index)calls.set(index,"recover:"+vid+":"+q);}}
  static Plan resolvePlayback(String sid,String vid,String q,int ceiling,boolean fresh,boolean failedWeb)throws Exception{playbackRequests.add(q+":"+ceiling+":"+fresh+":"+failedWeb);Plan p=fresh?recover(sid,vid,q,failedWeb):resolve(sid,vid,q);p.playbackCeiling=ceiling;p.width=pixelEdges.getOrDefault(q,0);p.height=p.width*2;ceilings.put(q,ceiling);if(fresh&&onResolvedRetry!=null)onResolvedRetry.run();return p;}
  static Plan resolvePlayback(String sid,String vid,String q,int ceiling,boolean fresh,boolean failedWeb,NativeLookup lookup)throws Exception{if(lookup==null)throw new AssertionError("explicit registered playback strategy is required");return resolvePlayback(sid,vid,q,ceiling,fresh,failedWeb);}
- static boolean canRecoverPlayback(Exception e){return !(e instanceof java.io.InterruptedIOException)&&!(e instanceof javax.net.ssl.SSLException)&&canLowerQuality(e)||e instanceof java.net.SocketTimeoutException;}
+ static boolean canRecoverPlayback(Exception e){return e instanceof EmptyResponse||!(e instanceof java.io.InterruptedIOException)&&!(e instanceof javax.net.ssl.SSLException)&&canLowerQuality(e)||e instanceof java.net.SocketTimeoutException;}
  static Plan find(String u,String q){return null;}static Plan register(JSONObject info,String vid,boolean checked){return new Plan();}
  static boolean canLowerQuality(Exception e){return e instanceof QualityUnavailableException||e instanceof UnknownHostException||e instanceof SocketTimeoutException||e instanceof IOException&&"片源响应 HTTP 403".equals(e.getMessage());}
 }

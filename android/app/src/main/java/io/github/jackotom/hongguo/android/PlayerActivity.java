@@ -933,7 +933,7 @@ public final class PlayerActivity extends Activity {
             try {
                 AdaptiveQuality.Result<PreparedMedia> result = AdaptiveQuality.prepare(targetQuality,
                     stageQuality -> prepareStage(target, stageQuality, stageQuality.equals(targetQuality) ? initialUrl : null, recovering || !stageQuality.equals(targetQuality), failedWeb, token, stageQuality.equals(targetQuality) ? maximumEdge : stageCeiling(stageQuality, maximumEdge > 0 ? maximumEdge : AdaptiveQuality.ceiling(stageQuality)), targetWindow),
-                    error -> !offline && !(error instanceof RetryLookupFailure) && PlaybackSources.canRecoverPlayback(error),
+                    error -> !offline && !(error instanceof RetryLookupFailure) && PlaybackSources.canLowerQuality(error),
                     () -> !destroyed && token == generation,
                     (stageQuality, stage, error) -> stageProgress(token, stageQuality, stage, false), this::releasePrepared);
                 final PreparedMedia media = result.value; final String playedQuality = result.quality;
@@ -1175,7 +1175,7 @@ public final class PlayerActivity extends Activity {
             try {
                 AdaptiveQuality.Result<PreparedMedia> result = AdaptiveQuality.prepare(startQuality,
                     stageQuality -> prepareMedia(job.episode, stageQuality, null, !stageQuality.equals(job.quality) || job.ceiling > 0, false, false, stageQuality.equals(job.quality) ? job.ceiling : stageCeiling(stageQuality, job.ceiling > 0 ? job.ceiling : AdaptiveQuality.ceiling(stageQuality)), job.window, job.generation, false),
-                    error -> !"2160p".equals(job.quality) && PlaybackSources.canRecoverPlayback(error), () -> validSwitch(job),
+                    error -> !"2160p".equals(job.quality) && PlaybackSources.canLowerQuality(error), () -> validSwitch(job),
                     (stageQuality, stage, error) -> main.post(() -> { if (validSwitch(job)) { status.setText((stage == 1 && startQuality.equals(job.quality) ? "后台准备 " : "当前档多次失败 · 自动降低至 ") + qualityLabel(stageQuality) + " 视频…；当前播放保持"); showControls(); } }), this::releasePrepared);
                 PreparedMedia media = result.value;
                 main.post(() -> {

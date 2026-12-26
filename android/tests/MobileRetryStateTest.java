@@ -27,6 +27,15 @@ public final class MobileRetryStateTest {
         player.main.callbacks.removeFirst().run();
     }
     public static void main(String[] arguments) throws Exception {
+        AdaptiveActivityHarness empty = fresh();
+        PlaybackSources.failures.put("1080p", new PlaybackSources.EmptyResponse());
+        empty.loadAt(1, null, 37000, true);
+        empty.resolver.flush(); empty.main.flush();
+        check(PlaybackSources.calls.equals(Arrays.asList("resolve:v2:1080p", "recover:v2:1080p")),
+            "空响应仅在原集原画质恢复一次，不循环降低画质");
+        check(empty.errors == 1 && empty.current == 1 && empty.cache.fetches.isEmpty(),
+            "没有片源时不播放、不切集、不写缓存");
+
         AdaptiveActivityHarness exhausted = fresh(); failEveryStage(exhausted); exhausted.autoplay = true;
         exhausted.loadAt(1, null, 37000, true);
         waiting(exhausted, 1, "loadAt submitted, resolver not run");
