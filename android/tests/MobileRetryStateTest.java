@@ -51,6 +51,16 @@ public final class MobileRetryStateTest {
         exhausted.main.flush(); exhausted.resolver.flush(); exhausted.cacheWorker.flush(); exhausted.main.flush();
         check(exhausted.errors == 1 && exhausted.current == 1, "drained queues do not repeat terminal outcome or auto-skip");
 
+        AlertDialog failed = exhausted.dialog;
+        check("选集".equals(failed.neutral), "没有媒体文件时应提供可用的选集入口");
+        failed.onNeutral.click(failed, 0);
+        check(exhausted.dialog != failed && exhausted.dialog.labels.length == exhausted.queue.size(),
+            "未取得片源也能回到当前分集列表");
+        AlertDialog picker = exhausted.dialog;
+        exhausted.generation++;
+        failed.onNeutral.click(failed, 0);
+        check(exhausted.dialog == picker, "过期失败对话框不能打断新一集");
+
         AdaptiveActivityHarness pendingReplacement = fresh();
         pendingReplacement.loadAt(0, null, 12000); Worker.Job oldPending = pendingReplacement.resolver.pending.peekFirst();
         pendingReplacement.loadAt(1, null, 25000, true);

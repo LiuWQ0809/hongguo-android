@@ -1274,10 +1274,22 @@ public final class PlayerActivity extends Activity {
         if (destroyed || token != generation || isFinishing()) return;
         cancelQualitySwitch(); cancelPlaybackWatchdogs(); decoderPreparing = false;
         prepared = false; video.stopPlayback(); status.setText(message == null ? "本集片源暂不可用" : message); updateButtons(); showControls();
-        showPlayerDialog(new AlertDialog.Builder(this).setTitle("第 " + episode.optInt("index") + " 集暂未播放")
-            .setMessage(status.getText()).setPositiveButton("重试", (dialog, which) -> loadAt(current, null, resumeAt))
-            .setNeutralButton("内置软解", (dialog, which) -> launchSoftDecoder(token, adoptedMedia)).setNegativeButton("返回", (dialog, which) -> exitPlayer())
-            .setOnCancelListener(dialog -> exitPlayer()).create());
+        AlertDialog.Builder error = new AlertDialog.Builder(this)
+            .setTitle("第 " + episode.optInt("index") + " 集暂未播放")
+            .setMessage(status.getText())
+            .setPositiveButton("重试", (dialog, which) -> {
+                if (!destroyed && token == generation && !isFinishing()) loadAt(current, null, resumeAt);
+            })
+            .setNegativeButton("返回", (dialog, which) -> exitPlayer())
+            .setOnCancelListener(dialog -> exitPlayer());
+        if (BuildConfig.IS_TV && adoptedMedia != null && SoftDecoder.available()) {
+            error.setNeutralButton("内置软解", (dialog, which) -> launchSoftDecoder(token, adoptedMedia));
+        } else if (queue.size() > 1) {
+            error.setNeutralButton("选集", (dialog, which) -> {
+                if (!destroyed && token == generation && !isFinishing()) selectEpisode();
+            });
+        }
+        showPlayerDialog(error.create());
     }
     /** Falls back to the built-in software decoder (tvNative ships libVLC) when the device cannot
      *  decode the source itself, e.g. H.265 on phones and TVs without hardware HEVC. Returns false
