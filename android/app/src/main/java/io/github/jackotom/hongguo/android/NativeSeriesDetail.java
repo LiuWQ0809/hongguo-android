@@ -13,6 +13,14 @@ import org.json.JSONObject;
 final class NativeSeriesDetail {
     private NativeSeriesDetail() { }
 
+    private static final NativeDirectoryFallback.Recent recent =
+        new NativeDirectoryFallback.Recent(TimeUnit.MINUTES.toNanos(5));
+
+    static JSONObject forViewer(String seriesId) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(14);
+        return recent.load(seriesId, deadline, d -> fetch(seriesId, d));
+    }
+
     static JSONObject fetch(String seriesId) throws Exception {
         return fetch(seriesId, System.nanoTime() + TimeUnit.SECONDS.toNanos(14));
     }

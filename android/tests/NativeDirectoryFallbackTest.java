@@ -49,8 +49,47 @@ public final class NativeDirectoryFallbackTest {
             throw new AssertionError("partial directory must not start at episode 4");
         } catch (JSONException expected) { }
     }
+    private static void recent(long deadline) throws Exception {
+        NativeDirectoryFallback.Recent cache = new NativeDirectoryFallback.Recent(TimeUnit.MINUTES.toNanos(5));
+        NativeDirectoryFallback.Directory lost = d -> { throw new java.net.UnknownHostException("fixture"); };
+        NativeDirectoryFallback.Directory full = d -> NativeSeriesDetail.project(SID, pack(SID, 2, "123456782").put("episode_cnt", 2));
+        JSONObject original = cache.load(SID, deadline, full);
+        original.getJSONArray("episodes").getJSONObject(0).put("vid", "changed");
+        JSONObject copy = cache.load(SID, deadline, lost);
+        require(copy.getBoolean("cachedDirectory"));
+        require(copy.getJSONArray("episodes").getJSONObject(0).getString("vid").equals("123456781"));
+        require(!cache.load(SID, deadline, full).has("cachedDirectory"));
+        try { cache.load("123456788", deadline, lost); throw new AssertionError(); }
+        catch (java.net.UnknownHostException expected) { }
+        for (Exception denied : new Exception[]{new IOException("拒绝"), new NativeSeriesDetail.MissingDirectory("空目录"),
+                new javax.net.ssl.SSLException("证书"), new InterruptedIOException("已取消")}) {
+            cache.load(SID, deadline, full);
+            try { cache.load(SID, deadline, d -> { throw denied; }); throw new AssertionError(); }
+            catch (Exception failure) { require(failure == denied); }
+            try { cache.load(SID, deadline, lost); throw new AssertionError(); }
+            catch (java.net.UnknownHostException expected) { }
+        }
+        cache.load(SID, deadline, full);
+        cache.load(SID, deadline, d -> NativeSeriesDetail.project(SID, pack(SID, 1, "")));
+        try { cache.load(SID, deadline, lost); throw new AssertionError(); }
+        catch (java.net.UnknownHostException expected) { }
+        cache.load(SID, deadline, full);
+        try {
+            cache.load(SID, deadline, d -> {
+                try { cache.load(SID, deadline, bad -> { throw new IOException("拒绝"); }); }
+                catch (IOException expected) { }
+                return lost.read(d);
+            });
+            throw new AssertionError("后到的旧请求覆盖了拒绝状态");
+        } catch (java.net.UnknownHostException expected) { }
+        NativeDirectoryFallback.Recent expired = new NativeDirectoryFallback.Recent(0);
+        expired.load(SID, deadline, full);
+        try { expired.load(SID, deadline, lost); throw new AssertionError(); }
+        catch (java.net.UnknownHostException expected) { }
+    }
     public static void main(String[] args) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        recent(deadline);
         JSONObject partial = NativeSeriesDetail.project(SID, pack(SID, 1, ""));
         JSONObject extension = NativeSeriesDetail.project(SID, pack(SID, 4, "123456784"));
         JSONObject changed = pack(SID, 4, "123456784");
