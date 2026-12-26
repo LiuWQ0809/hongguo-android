@@ -42,14 +42,17 @@ final class OfflineRange {
     }
 
     long accept(URI uri, int status, Map<String,String> headers, long requested, long limit) throws Exception {
-        long length = Long.parseLong(headers.getOrDefault("content-length", "-1"));
+        String supplied = headers.get("content-length");
+        if (supplied != null && (!supplied.matches("[1-9][0-9]{0,17}") || headers.containsKey("transfer-encoding")))
+            throw new IOException("下载响应长度无效");
+        long length = supplied == null ? -1 : Long.parseLong(supplied);
         String etag = headers.getOrDefault("etag", "");
         if (length > limit || !headers.getOrDefault("content-encoding", "identity").equalsIgnoreCase("identity"))
             throw new IOException("下载响应长度或编码无效");
         if (status == 416 && requested > 0) throw new Rejected();
-        if (status == 206) {
+        if (status == 206 && requested > 0) {
             var range = CONTENT_RANGE.matcher(headers.getOrDefault("content-range", ""));
-            if (requested <= 0 || !strong(etag) || !(scope(uri) + "\n" + etag).equals(prefs.getString(key, ""))
+            if (!strong(etag) || !(scope(uri) + "\n" + etag).equals(prefs.getString(key, ""))
                     || part.length() != requested || !range.matches()) throw new Rejected();
             long start = Long.parseLong(range.group(1)), end = Long.parseLong(range.group(2)), total = Long.parseLong(range.group(3));
             if (start != requested || total <= start || total > limit || end != total - 1
@@ -57,7 +60,7 @@ final class OfflineRange {
             android.util.Log.i("HongguoDownload", "断点已核验，已保留字节数 " + requested);
             return total;
         }
-        if (status != 200) throw new IOException("片源响应 HTTP " + status);
+        NetworkGuard.checkFullMediaResponse(status, headers, limit);
         try (var file = new RandomAccessFile(part, "rw")) {
             file.setLength(0);
             file.getFD().sync();
