@@ -30,7 +30,7 @@ final class BackgroundEpisodeSource implements AutoCloseable {
             if (local != null) return local;
         }
         if (session.offline) throw new IOException("下一集尚未下载");
-        File file = cache.find(sid, vid, index, session.quality, session.ceiling);
+        File file = cache.awaitInFlight(sid, vid, index, session.quality, session.ceiling);
         if (file == null) {
             PlaybackSources.Plan plan = PlaybackSources.resolvePlayback(sid, vid, session.quality,
                 session.ceiling, false, false, RegisteredPlaybackLookup::resolve);

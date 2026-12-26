@@ -52,10 +52,11 @@ final class GuardWorker {
 }
 final class Uri {final URI value;Uri(String raw){value=URI.create(raw);}static Uri parse(String raw){return new Uri(raw);}String getPath(){return value.getPath();}}
 final class PlaybackCache {
- static final class QueueWindow {int position;final GuardCache cache;QueueWindow(GuardCache c){cache=c;}void moveTo(int p){position=p;}void prune(){cache.prunes.add((position+1)+":1");}void close(){}}
+ static final class QueueWindow {int position;final GuardCache cache;QueueWindow(GuardCache c){cache=c;}void moveToNoPrune(int p){position=p;}void moveTo(int p){position=p;}void prune(){cache.prunes.add((position+1)+":1");}void close(){}}
 }
 final class GuardCache {
  final List<String> fetches=new ArrayList<>(),prunes=new ArrayList<>(),ownerFetches=new ArrayList<>();final Set<String> hits=new HashSet<>();final List<Integer> transferCeilings=new ArrayList<>(),lookupCeilings=new ArrayList<>();final List<PlaybackSources.Plan> capturedPlans=new ArrayList<>();Runnable duringFetch;
+ File awaitInFlight(String series,String vid,int index,String quality,int ceiling){return find(series,vid,index,quality,ceiling);}
  File find(String series,String vid,int index,String quality,int ceiling){lookupCeilings.add(ceiling);return hits.contains(vid+":"+quality+(ceiling>0?":"+ceiling:""))?new File("fixture-bound.mp4"):null;}
  File find(String series,String vid,int index,String quality){return hits.contains(vid+":"+quality)?new File("fixture.mp4"):null;}
  void fetch(String series,String vid,int index,PlaybackSources.Plan plan,String quality){capturedPlans.add(plan);transferCeilings.add(plan.playbackCeiling);fetch(series,vid,index,plan.url,quality);}

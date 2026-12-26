@@ -283,8 +283,10 @@ final class PlaybackCachePolicy {
                     throw new InterruptedIOException("播放缓存任务已取消");
                 }
             }
-            if (flight.error != null) return null;
-            return flight.result;
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("播放缓存任务已取消");
+            if (flight.error != null || flight.invalidated) return null;
+            // 清理操作可能在下载完成和唤醒等待者之间回收该文件。
+            return findKey(key);
         }
     }
     private File findKey(String key) throws IOException {

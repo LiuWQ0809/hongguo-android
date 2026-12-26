@@ -49,7 +49,7 @@ class Worker {
  final Deque<Job> pending=new ArrayDeque<>();Future<?> submit(Runnable r){Job j=new Job(r);pending.addLast(j);return j;}void execute(Runnable r){submit(r);}void flush(){while(!pending.isEmpty())pending.removeFirst().run();}
 }
 class PlaybackCache {
- static final class QueueWindow {int position,prunes;boolean closed;QueueWindow(int p){position=p;}void moveTo(int p){position=p;}void prune(){prunes++;}void close(){closed=true;}}
+ static final class QueueWindow {int position,prunes;boolean closed;QueueWindow(int p){position=p;}void moveToNoPrune(int p){position=p;}void moveTo(int p){position=p;}void prune(){prunes++;}void close(){closed=true;}}
  QueueWindow openQueueWindow(JSONObject fallback,List<JSONObject> episodes,int p,boolean cleanup,int ahead,boolean casting){return new QueueWindow(p);}
  final Map<String,Integer> ownerReservations=new HashMap<>();final List<String> releasedOwners=new ArrayList<>(),fetchedOwners=new ArrayList<>(),invalidatedOwners=new ArrayList<>();
  String ownerKey(String sid,String vid,int index,String quality){return sid+":"+vid+":"+index+":"+quality;}
@@ -61,6 +61,7 @@ class PlaybackCache {
  String scoped(String sid,String vid,int i,String q,int ceiling){return ownerKey(sid,vid,i,q)+":"+ceiling;}
  void protect(String sid,String vid,int i,String q,int ceiling){protect(sid,vid,i,q);String k=scoped(sid,vid,i,q,ceiling);scopedReservations.put(k,scopedReservations.getOrDefault(k,0)+1);}
  void release(String sid,String vid,int i,String q,int ceiling){release(sid,vid,i,q);String k=scoped(sid,vid,i,q,ceiling);int n=scopedReservations.getOrDefault(k,0);if(n<=1)scopedReservations.remove(k);else scopedReservations.put(k,n-1);}
+ File awaitInFlight(String sid,String vid,int i,String q,int ceiling){return find(sid,vid,i,q,ceiling);}
  File find(String sid,String vid,int i,String q,int ceiling){scopedFinds.add(scoped(sid,vid,i,q,ceiling));if(ceiling==0)return find(sid,vid,i,q);return hits.contains(key(vid,q)+":"+ceiling)?new File("fixture-bound-"+vid+"-"+q+"-"+ceiling+".mp4"):null;}
  File fetchForeground(String sid,String vid,int i,PlaybackSources.Plan plan,String q)throws Exception{fetchedPlans.add(plan);scopedFetches.add(scoped(sid,vid,i,q,plan.playbackCeiling));return fetchForeground(sid,vid,i,plan.url,q);}
  File fetch(String sid,String vid,int i,PlaybackSources.Plan plan,String q)throws Exception{fetchedPlans.add(plan);backgroundFetches.add(vid+":"+q);scopedFetches.add(scoped(sid,vid,i,q,plan.playbackCeiling));return new File("fixture-background-"+vid+"-"+q+".mp4");}

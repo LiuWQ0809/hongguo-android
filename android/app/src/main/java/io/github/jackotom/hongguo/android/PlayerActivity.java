@@ -746,7 +746,7 @@ public final class PlayerActivity extends Activity {
             Uri local = allowDownloads && offline && initialUrl != null ? Uri.parse(initialUrl) : allowDownloads && (offline || "auto".equals(stageQuality)) ? downloaded(target) : null;
             if (recovering) local = null;
             if (offline && local == null) throw new Exception("这集的手动下载文件已被移除，请返回下载页检查");
-            File cached = !recovering && local == null ? cache.find(media.seriesId, target.optString("vid"), target.optInt("index"), stageQuality, ceiling) : null;
+            File cached = !recovering && local == null ? cache.awaitInFlight(media.seriesId, target.optString("vid"), target.optInt("index"), stageQuality, ceiling) : null;
             if (local != null) { media.uri = local; media.kind = "手动下载 · 本地播放"; media.manual = true; }
             else if (cached != null) { media.uri = Uri.fromFile(cached); media.kind = "播放缓存 · 本地播放"; media.cached = true; }
             else {
@@ -915,7 +915,7 @@ public final class PlayerActivity extends Activity {
         cuts = BuildConfig.IS_TV ? PlaybackCuts.DEFAULT : PlaybackCuts.read(this);
         if (!offline) {
             if (localWindow == null) localWindow = cache.openQueueWindow(queueSeries == null ? series : queueSeries, queue, current, cleanup, 1, false);
-            else localWindow.moveTo(current);
+            else localWindow.moveToNoPrune(current);
         }
         final int previousToken = generation, token = ++generation; final String targetQuality = actualQuality;
         final int maximumEdge = automaticCeiling;

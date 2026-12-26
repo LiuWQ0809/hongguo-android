@@ -40,6 +40,28 @@ public final class CacheForegroundRecoveryTest {
                 else{check(frontError.get()!=null&&calls.get()==2,"failed fresh foreground is not recursively retried");check(policy.status().files==0,"both failed transfers leave no file");}
                 check(Arrays.stream(Objects.requireNonNull(new File(root,"handoff-"+mode).listFiles())).noneMatch(f->f.getName().endsWith(".part")),"partial file cleaned in every outcome");
             }
+            CountDownLatch started=new CountDownLatch(1), publish=new CountDownLatch(1);
+            AtomicReference<Exception> joinFailure=new AtomicReference<>();
+            AtomicReference<File> joined=new AtomicReference<>();
+            PlaybackCachePolicy reuse=new PlaybackCachePolicy(new File(root,"join"),256,96,(u,f,m)->{
+                started.countDown();
+                if(!publish.await(3,TimeUnit.SECONDS)) throw new IOException("fixture timeout");
+                write(f,19);
+            });
+            Thread producer=job(()->reuse.fetch("series","video",5,"url"),joinFailure);
+            producer.start();
+            check(started.await(3,TimeUnit.SECONDS),"预取正在进行");
+            check(reuse.awaitInFlight("other","video",5)==null,"不跨剧复用");
+            check(reuse.awaitInFlight("series","video",6)==null,"不跨集复用");
+            check(reuse.awaitInFlight("series","video|720p",5)==null,"不同清晰度独立");
+            Thread consumer=job(()->joined.set(reuse.awaitInFlight("series","video",5)),joinFailure);
+            consumer.start();
+            waiting(consumer);
+            publish.countDown();
+            join(producer);
+            join(consumer);
+            check(joinFailure.get()==null && joined.get()!=null && joined.get().length()==19,"复用同集完整缓存");
+            check(reuse.awaitInFlight("series","video",5).equals(joined.get()),"完成后仍命中");
             AtomicInteger ownCalls=new AtomicInteger();PlaybackCachePolicy.Downloader failure=(u,f,m)->{ownCalls.incrementAndGet();throw new IOException("own failure");};
             PlaybackCachePolicy own=new PlaybackCachePolicy(new File(root,"own"),256,96,failure);
             reject(()->foreground(own,"video","own",failure),"own foreground failure accepted");check(ownCalls.get()==1,"new foreground owner never adds another 2x8 prepare cycle");
