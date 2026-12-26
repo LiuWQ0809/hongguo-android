@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep actual NetworkGuard validators/types; replace only five-arg transfer I/O.
+"""Keep actual NetworkGuard validators/types; replace only the transfer I/O method.
 No test performs DNS/TLS/HTTP. Reflection recreates the old redirect expression on
 baseline source (not a fake typed implementation), so failures are behavioral.
 """
@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 source=Path(sys.argv[1]).read_text()
 needle='    static void download(String value, File destination, long maxBytes, String userAgent, String referer) throws Exception {'
+long_form=needle.replace("String referer)", "String referer, long deadline, TransferProgress progress)")
+if long_form in source: needle=long_form
 start=source.index(needle); body=start+len(needle)
 # Lexical matching preserves every other production method byte-for-byte.
 i=body; depth=1; state='code'
@@ -30,6 +32,8 @@ redirect_marker='if (Arrays.asList(301, 302, 303, 307, 308).contains(status)) {'
 redirect_start=original_download.index(redirect_marker)+len(redirect_marker)
 redirect_end=original_download.index('\n                        }',redirect_start)
 redirect_branch=original_download[redirect_start:redirect_end]
+if 'resume != null' in redirect_branch:
+    redirect_branch='            MediaResume resume = null;\n'+redirect_branch
 assert redirect_branch.count('continue;')==1
 redirect_branch=redirect_branch.replace('continue;','return uri;')
 source=source[:body]+'''\n        RedirectTransferFixture.download(value,destination,maxBytes,userAgent,referer);\n    }'''+source[i:]
@@ -39,4 +43,4 @@ source=source[:body]+'''\n        RedirectTransferFixture.download(value,destina
 end=source.rfind('}')
 source=source[:end]+'\n    static URI fixtureRedirectResponse(int redirects, URI uri, Map<String,String> headers) throws Exception {\n'+redirect_branch+'\n    }\n'+source[end:]
 Path(sys.argv[2]).write_text(source)
-print('HARNESS actualNetworkGuardValidation=true actualMediaRedirectIfPresent=true replacedMethods=downloadFiveArg copied3xxBranch=true networkRequests=0')
+print('HARNESS actualNetworkGuardValidation=true actualMediaRedirectIfPresent=true replacedMethods=downloadTransfer copied3xxBranch=true networkRequests=0')

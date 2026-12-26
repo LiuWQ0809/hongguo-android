@@ -21,5 +21,6 @@ if 'static void writeMediaRequest(' not in source:
     source=source[:at]+method+source[at:]
 pathlib.Path(sys.argv[2]).write_text(source)
 PYTHON
-"$JAVA_HOME/bin/javac" -encoding UTF-8 -d "$TMP/classes" "$TMP/NetworkGuard.java" "$TEST_ROOT/NetworkGuardRequestHeadersTest.java"
-"$JAVA_HOME/bin/java" -cp "$TMP/classes" io.github.jackotom.hongguo.android.NetworkGuardRequestHeadersTest
+JSON_JAR="${JSON_JAR:-$HOME/.m2/repository/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar}"
+"$JAVA_HOME/bin/javac" -encoding UTF-8 -cp "$JSON_JAR" -d "$TMP/classes" "$TEST_ROOT/host-platform/android/os/Build.java" "$TMP/NetworkGuard.java" "$TEST_ROOT/NetworkGuardRequestHeadersTest.java"
+"$JAVA_HOME/bin/java" -cp "$TMP/classes:$JSON_JAR" io.github.jackotom.hongguo.android.NetworkGuardRequestHeadersTest

@@ -8,8 +8,9 @@ public final class AdaptiveRecoveryQualityTest {
  public static void main(String[]args)throws Exception{
   check("720p".equals(AdaptiveQuality.next("auto")),"default auto must attempt a bounded lower-resolution stage after failure");
   check("480p".equals(AdaptiveQuality.next("720p"))&&"360p".equals(AdaptiveQuality.next("480p"))&&AdaptiveQuality.next("360p")==null,"no fallback to highest auto or cycle");
+  check("1080p".equals(AdaptiveQuality.next("2160p")),"4K 失败时按原画短边降到 1080p");
   check("720p".equals(AdaptiveQuality.next("1080p")),"1080 falls to720");
-  check(ceiling("720p")==1079&&ceiling("480p")==719&&ceiling("360p")==479&&ceiling("auto")==0&&ceiling("1080p")==0,"real short-edge upper boundaries");
+  check(ceiling("720p")==1079&&ceiling("480p")==719&&ceiling("360p")==479&&ceiling("auto")==0&&ceiling("1080p")==2159&&ceiling("2160p")==0,"real short-edge upper boundaries");
   check("720p".equals(next("auto",1080))&&"480p".equals(next("auto",720))&&"360p".equals(next("auto",480))&&next("auto",360)==null,"observed video never rises in resolution");
   check("480p".equals(next("1080p",540))&&"720p".equals(next("auto",0)),"skip unusably high nominal grade; unknown retains bounded attempt");
   List<String> calls=new ArrayList<>(),progress=new ArrayList<>();
