@@ -581,6 +581,8 @@ final class NativeBridge {
                 // Source preparation belongs to the player so first play, episode selection
                 // and continuous playback share the same bounded quality recovery.
                 if (params.has("resolveInPlayer") && !(params.opt("resolveInPlayer") instanceof Boolean)) throw new JSONException("播放准备方式无效");
+                if (!BuildConfig.IS_TV && !params.optBoolean("resolveInPlayer", false))
+                    throw new JSONException("请使用原生播放器加载本集");
                 if (params.optBoolean("resolveInPlayer", false)) {
                     if (params.has("url") || params.has("playInfo")) throw new JSONException("播放准备参数冲突");
                     JSONObject defaults = PlayerOptions.read(activity);

@@ -199,7 +199,7 @@ public final class PlayerActivity extends Activity {
             }
             int position = restored ? Math.max(0, state.getInt("position")) :
                 getIntent().getIntExtra("backgroundPosition", store.position(series, queue.get(current)));
-            String initial = state == null ? getIntent().getStringExtra("url") : null;
+            String initial = state == null && (offline || BuildConfig.IS_TV) ? getIntent().getStringExtra("url") : null;
             boolean paused = restored ? state.getBoolean("userPaused", false) : getIntent().getBooleanExtra("backgroundPaused", false);
             if (!resumeFromService()) loadAt(current, initial, position, paused);
             if (isFinishing()) return;

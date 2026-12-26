@@ -78,6 +78,12 @@ final class PlaybackSources {
         default boolean speculative() { return false; }
     }
     private static volatile NativeLookup nativeLookup;
+    private static volatile NativeLookup phoneLookup;
+
+    // 手机版从进程启动到后台服务始终使用原生接口，不能由浏览界面接管。
+    static void installPhoneLookup(NativeLookup lookup) {
+        phoneLookup = Objects.requireNonNull(lookup);
+    }
     private static final long[] PLAYBACK_RETRY_DELAYS_MS = {1000,2500,5000};
     interface RecoveryTiming { long nanoTime(); void sleep(long delayMs) throws InterruptedException; }
     private static final RecoveryTiming SYSTEM_RECOVERY_TIMING = new RecoveryTiming() {
@@ -190,6 +196,7 @@ final class PlaybackSources {
         String key=input.has("contentKey")?(input.isNull("contentKey")?null:input.optString("contentKey",null)):(parent==null?null:parent.contentKey);
         if (key!=null && (key.isEmpty() || !key.matches("[a-fA-F0-9]{32}"))) throw new IOException("媒体准备参数无效");
         boolean app=!source.equals("web");
+        if (!app && phoneLookup != null) throw new IOException("此客户端只接受原生片源");
         if (app && !AppTransport.domain(uri.getHost(),"qznovelvod.com","fqnovelvod.com","douyinvod.com")) throw new IOException("App媒体服务地址无效");
         if (!app && key!=null) throw new IOException("网页片源准备参数无效");
         String ua=input.optString("userAgent",parent==null?NetworkGuard.UA:parent.userAgent);
@@ -226,6 +233,8 @@ final class PlaybackSources {
         requireIdentity(sid,vid);
         if (requestedQuality.equals("480p")||requestedQuality.equals("360p"))return resolvePlayback(sid,vid,requestedQuality,defaultPlaybackCeiling(requestedQuality),false,false,lookup);
         if (!requestedQuality.equals("auto")) return register(bindSeries(resolveApp(sid,vid,requestedQuality,true,0,lookup),sid),vid,true);
+        if (phoneLookup != null)
+            return register(bindSeries(resolveApp(sid,vid,requestedQuality,true,0,phoneLookup),sid),vid,true);
         if (webFailureActive(sid,vid)) {
             try { return register(bindSeries(resolveApp(sid,vid,requestedQuality,true,0,lookup),sid),vid,true); }
             catch (Exception appError) {
@@ -396,7 +405,7 @@ final class PlaybackSources {
     }
     private static JSONObject resolveAppAttempt(String sid,String vid,String requestedQuality,long timeoutMs,int ceiling,NativeLookup playbackLookup) throws Exception {
         if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("播放恢复已取消");
-        NativeLookup lookup = playbackLookup!=null?playbackLookup:nativeLookup;
+        NativeLookup lookup = playbackLookup!=null?playbackLookup:phoneLookup!=null?phoneLookup:nativeLookup;
         if (lookup != null) {
             if (playbackLookup==null&&pending.size()>=8) throw new IOException("分集正在准备，请稍后重试");
             JSONObject info;

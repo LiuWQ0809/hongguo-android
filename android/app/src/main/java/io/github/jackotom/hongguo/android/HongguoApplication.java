@@ -9,6 +9,7 @@ public final class HongguoApplication extends Application {
         super.onCreate();
         // The account chain compiles against plain JVM stubs in offline harnesses; the real sink lives here.
         AccountLog.setSink((level, tag, message) -> { if ("E".equals(level)) Log.e(tag, message); else Log.w(tag, message); });
+        if (!BuildConfig.IS_TV) PlaybackSources.installPhoneLookup(RegisteredPlaybackLookup::resolve);
         AccountSync.init(this);
         // The registered playback identity survives process restarts on disk, like the
         // working TV clients' device store; a served identity keeps being served.

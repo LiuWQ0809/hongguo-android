@@ -146,6 +146,30 @@ public final class PlaybackNativeRecoveryTest {
             timing(null);AtomicInteger calls=new AtomicInteger();AtomicReference<Throwable> failure=new AtomicReference<>();AtomicBoolean interrupted=new AtomicBoolean();Thread worker=new Thread(()->{try{play((s,v,q,c,t)->{calls.incrementAndGet();throw empty();});}catch(Throwable error){failure.set(error);interrupted.set(Thread.currentThread().isInterrupted());}},"native-recovery-interrupt");
             worker.start();long until=System.nanoTime()+2_000_000_000L;while(worker.isAlive()&&worker.getState()!=Thread.State.TIMED_WAITING&&System.nanoTime()<until)Thread.sleep(2);check(worker.getState()==Thread.State.TIMED_WAITING,"worker never entered retry sleep");worker.interrupt();worker.join(1000);check(!worker.isAlive()&&failure.get() instanceof InterruptedException&&interrupted.get()&&calls.get()==1,"cancelled worker leaked or dispatched another lookup");
         });
+        group("手机版自动画质与断点恢复只访问原生片源", () -> {
+            AtomicInteger calls = new AtomicInteger();
+            PlaybackSources.installPhoneLookup((s,v,q,c,t) -> {
+                calls.incrementAndGet();
+                return model(q,c);
+            });
+            PlaybackSources.NativeLookup stale = (s,v,q,c,t) -> {
+                throw new AssertionError("切后台后错误调用其他入口");
+            };
+            PlaybackSources.attachNative(stale);
+            check("app".equals(PlaybackSources.resolve(SID,VID,"auto").source),"自动画质");
+            check("app".equals(PlaybackSources.resolve(SID,VID,"720p").source),"手选清晰度");
+            PlaybackSources.detachNative(stale);
+            check("app".equals(PlaybackSources.resolvePlayback(SID,VID,"auto",0,false,false).source),"后台恢复");
+            check(calls.get()==3,"每次只取一次原生片源");
+            Exception rejected=reject(()->PlaybackSources.register(
+                model("auto",0).put("source","web"),VID,false));
+            check(rejected.getMessage().contains("原生片源"),"拒绝网页地址");
+            PlaybackSources.installPhoneLookup((s,v,q,c,t) -> {
+                throw new AppMediaSource.AppSourceException("拒绝播放","BUSINESS_REJECTED");
+            });
+            Exception denied=reject(()->PlaybackSources.resolve(SID,VID,"auto"));
+            check(denied.getMessage().contains("拒绝播放"),"服务拒绝后不回退网页");
+        });
         finish();
     }
     static void finish(){System.out.println("PLAYBACK_NATIVE_RECOVERY_"+(failed==0?"OK":"FAILED")+" groupsPassed="+passed+" groupsFailed="+failed+" checks="+checks+" networkRequests=0 productionResolver=true");if(failed!=0)throw new AssertionError("explicit native recovery gate failed");}
