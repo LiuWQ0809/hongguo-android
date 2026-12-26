@@ -361,7 +361,8 @@ final class NetworkGuard {
         boolean complete = false, touchedDestination = false;
         try {
             URI uri = validate(value, false);
-            for (int redirects = 0; redirects <= 3; redirects++) {
+            MediaResume resume = null;
+            for (int redirects = 0; redirects <= 3;) {
                 InetAddress[] addresses = publicAddresses(uri, deadline);
                 if (System.nanoTime() > deadline) throw new IOException("播放缓存下载超时");
                 Socket raw = connectPublic(addresses,deadline);
@@ -374,7 +375,8 @@ final class NetworkGuard {
                             socket.setSSLParameters(ssl);
                         }
                         socket.startHandshake();
-                        writeMediaRequest(socket.getOutputStream(),uri,userAgent,referer);
+                        writeMediaRequest(socket.getOutputStream(), uri, userAgent, referer,
+                            resume == null ? 0 : resume.offset, resume == null ? "" : resume.tag);
                         InputStream input = new DeadlineInputStream(new BufferedInputStream(socket.getInputStream()), socket, deadline);
                         String statusLine = line(input, 8192);
                         if (!statusLine.matches("HTTP/1\\.[01] [0-9]{3}.*")) throw new IOException("片源响应无效");
@@ -389,18 +391,33 @@ final class NetworkGuard {
                             int colon = row.indexOf(':');
                             if (colon <= 0) throw new IOException("片源响应头无效");
                             String name = row.substring(0, colon).toLowerCase(Locale.ROOT);
-                            if (headers.containsKey(name) && Arrays.asList("content-length", "transfer-encoding", "content-encoding", "content-range", "location").contains(name)) throw new IOException("片源响应头重复");
+                            if (headers.containsKey(name) && Arrays.asList("content-length", "transfer-encoding", "content-encoding", "content-range", "etag", "location").contains(name)) throw new IOException("片源响应头重复");
                             headers.put(name, row.substring(colon + 1).trim());
                         }
                         if (Arrays.asList(301, 302, 303, 307, 308).contains(status)) {
-                            if (redirects == 3) throw new MediaRedirectException();
+                            if (resume != null || redirects++ == 3) throw new MediaRedirectException();
                             uri = mediaRedirect(uri, headers.get("location"));
                             continue;
                         }
-                        checkFullMediaResponse(status, headers, maxBytes);
+                        if (resume == null) checkFullMediaResponse(status, headers, maxBytes);
+                        boolean append = resume != null && resume.append(status, headers, destination.length(), maxBytes);
+                        long base = append ? resume.offset : 0;
+                        TransferProgress sink = !append || progress == null ? progress
+                            : (bytes, length) -> progress.onProgress(base + bytes, base + length);
                         touchedDestination = true;
-                        try (FileOutputStream output = new FileOutputStream(destination)) {
-                            streamMediaBody(input, output, headers, maxBytes, deadline, progress);
+                        try (FileOutputStream output = new FileOutputStream(destination, append)) {
+                            try {
+                                streamMediaBody(input, output, headers, maxBytes - base, deadline, sink);
+                            } catch (IOException broken) {
+                                if (resume != null || deadline - System.nanoTime() < 2_000_000_000L) throw broken;
+                                String host = uri.getHost().toLowerCase(Locale.ROOT);
+                                if (!(host.endsWith(".qznovelvod.com") || host.endsWith(".fqnovelvod.com")
+                                    || host.endsWith(".douyinvod.com"))) throw broken;
+                                resume = MediaResume.interrupted(broken, headers, destination.length(), maxBytes);
+                                if (resume == null) throw broken;
+                                continue;
+                            }
+                            if (append && destination.length() != resume.total) throw new EOFException("播放续传长度异常");
                             output.flush();
                             output.getFD().sync();
                         }

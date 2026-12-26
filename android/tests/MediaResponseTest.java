@@ -63,6 +63,16 @@ public final class MediaResponseTest {
         var resume = NetworkGuard.MediaResume.interrupted(new EOFException(), orig, 5, 16);
         check(resume != null && resume.append(206, tail, 5, 16),"只拼接同一文件余下七字节");
         check(!resume.append(200, orig, 5, 16),"忽略范围时必须重写");
+        var rangeRequest = new ByteArrayOutputStream();
+        NetworkGuard.writeMediaRequest(rangeRequest,java.net.URI.create("https://example.invalid/a"),
+            "player","",resume.offset,resume.tag);
+        check(rangeRequest.toString("UTF-8").contains("\r\nRange: bytes=5-\r\nIf-Range: \"v1\"\r\n"), "仅续传缺失字节");
+        for (int denied : new int[]{401,403,416,429,503}) {
+            try { resume.append(denied,tail,5,16); throw new AssertionError(denied); }
+            catch(IOException expected) { checks++; }
+        }
+        try { resume.append(206,tail,4,16); throw new AssertionError("断点改变"); }
+        catch(NetworkGuard.MediaResponseException expected) { checks++; }
         check(NetworkGuard.MediaResume.interrupted(new InterruptedIOException(),orig,5,16)==null,"取消不重试");
         check(NetworkGuard.MediaResume.interrupted(new EOFException(),Map.of("etag","W/\"v1\"","content-length","12"),5,16)==null,"弱标记不拼接");
         for (var key : tail.keySet()) {
