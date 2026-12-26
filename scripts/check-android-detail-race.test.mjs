@@ -100,3 +100,24 @@ test('native catalogue identity mismatch cannot replace a valid detail', async (
   });
   assert.equal((await source.detail(sid)).episodes[0].vid, '1001');
 });
+
+test('手机端隔离网页目录，手动重试绕过旧的三集目录', async () => {
+  let calls = 0, pages = 0;
+  const source = createSource(async () => { pages++; return html(); }, {
+    nativeDetail: async () => {
+      if (++calls === 1) throw new Error('原生分集为空');
+      if (calls === 2) throw new Error('临时失败');
+      return { seriesId: sid, episodes: Array.from({ length: calls }, (_, i) => ({ index:i + 1, vid:String(1001+i) })) };
+    },
+  });
+  await source.detail(sid);
+  const before = pages;
+  assert.ok(before > 0);
+  const opts = { nativeOnly: true };
+  await assert.rejects(source.detail(sid, opts), /临时失败/);
+  assert.equal((await source.detail(sid, opts)).episodes.length, 3);
+  assert.equal((await source.detail(sid, opts)).episodes.length, 3);
+  const fresh = await source.detail(sid, { ...opts, refresh: true });
+  assert.equal(fresh.episodes[3].vid, '1004');
+  assert.equal(pages, before);
+});

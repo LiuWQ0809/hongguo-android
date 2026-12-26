@@ -1376,7 +1376,7 @@ function Detail({ seed, initialVid, resumeIntent, library, onBack, onOpen, onLib
   useEffect(() => {
     let current = true;
     setState({ busy: true }); setPointEntry(null); setPointError(false); setPointBusy(false); setFavoriteError('');
-    source.detail(seed.seriesId).then(async (resolved) => {
+    source.detail(seed.seriesId, { nativeOnly: !isTv, refresh: reload > 0 }).then(async (resolved) => {
       if (!current || !isSeasonCurrent()) return;
       let item = { ...resolved, ...seriesSyncMetadata(seed), ...seriesSyncMetadata(resolved) };
       let rememberedRow = libraryRef.current.history.find((entry) => sameSeries(entry, seed));
@@ -1395,18 +1395,17 @@ function Detail({ seed, initialVid, resumeIntent, library, onBack, onOpen, onLib
       setSelectedVid(item.episodes?.some((episode) => String(episode.vid) === String(remembered)) ? remembered : first?.vid || null);
     }).catch((error) => {
       if (!current) return;
-      // 偶发失败自动重试一次；仍失败则自动返回列表并提示原因，不停留在错误页。
-      if (detailRetried.current !== seed.seriesId) {
+      const message = errorText(error);
+      if (detailRetried.current !== seed.seriesId && /超时|网络|连接|为空|暂未返回该剧分集/.test(message)) {
         detailRetried.current = seed.seriesId;
         setState({ busy: true });
         setTimeout(() => { if (current) setReload((value) => value + 1); }, 800);
         return;
       }
-      notify(`《${seed.title || '这部剧'}》加载未成功：${errorText(error)}`);
-      onBack();
+      setState({ busy: false, error: `《${seed.title || '这部剧'}》分集未加载成功。${message}` });
     });
     return () => { current = false; };
-  }, [seed.seriesId, initialVid, reload, library.owner]);
+  }, [seed.seriesId, initialVid, reload, library.owner, isTv]);
   // A same-owner cloud refresh may change a row omitted from the bounded lists.
   // Re-read that point without re-fetching source detail or moving the user's selection.
   useEffect(() => {

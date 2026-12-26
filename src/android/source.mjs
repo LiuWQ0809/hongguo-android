@@ -309,19 +309,23 @@ export function createSource(request, { fallback, webFallback = !!fallback, sear
       if (page !== 1) throw error('网页搜索只提供首屏结果，请使用安卓分页搜索', 'SEARCH_UNAVAILABLE');
       return load(`/search/${encodeURIComponent(keyword.trim())}`, parseSearch);
     },
-    detail(seriesId) {
+    detail(seriesId, { nativeOnly = false, refresh = false } = {}) {
       requireId(seriesId, '剧集编号');
-      return cachedLoad(`${SITE_ORIGIN}/detail:${seriesId}`, async () => {
+      const key = `${SITE_ORIGIN}/detail:${seriesId}:${nativeOnly ? 'native' : 'all'}`;
+      return cachedLoad(key, async () => {
         if (nativeDetail) {
           try {
             const detail = await nativeDetail(seriesId);
             if (detail?.seriesId !== seriesId || !Array.isArray(detail.episodes) || !detail.episodes.length)
               throw error('原生分集目录无效', 'DETAIL_UNAVAILABLE');
             return detail;
-          } catch (_) { /* The website may still supply a numeric episode catalogue. */ }
+          } catch (cause) {
+            if (nativeOnly) throw cause;
+          }
         }
+        if (nativeOnly) throw error('原生分集服务尚未就绪', 'DETAIL_UNAVAILABLE');
         return loadDetail(request, seriesId, html => parseDetail(html, seriesId));
-      });
+      }, { refresh });
     },
     playback(seriesId, vid, { quality = 'auto' } = {}) {
       requireId(seriesId, '剧集编号'); requireId(vid, '分集编号');
