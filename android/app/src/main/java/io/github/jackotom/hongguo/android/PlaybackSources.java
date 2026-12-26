@@ -496,6 +496,7 @@ final class PlaybackSources {
         String requestedQuality=MediaQuality.normalize(quality);
         Plan plan=find(url,requestedQuality);
         if (plan==null) {
+            if (phoneLookup != null) throw new IOException("原生片源已过期，请重新取源");
             if (!requestedQuality.equals("auto")) throw new IOException("指定清晰度的片源准备信息已过期，请重新取源");
             if (AppTransport.domain(new URI(url).getHost(),"qznovelvod.com","fqnovelvod.com","douyinvod.com")) throw new IOException("App片源准备信息已过期，请重新取源");
             NetworkGuard.download(url,destination,maxBytes,ACTIVE_PROGRESS.get()); return;
@@ -505,6 +506,8 @@ final class PlaybackSources {
     /** Captured playback plans cannot be replaced by another job's URL/quality registration. */
     static void download(Plan plan,File destination,long maxBytes) throws Exception {
         if(plan==null)throw new IllegalArgumentException("播放片源准备信息无效");
+        if (phoneLookup != null && (!"app".equals(plan.source) || plan.guestPlayback))
+            throw new IOException("手机端仅支持原生片源");
         String requestedQuality=MediaQuality.normalize(plan.requestedQuality);
         if(plan.guestPlayback) {
             // This normal guest response is one permission decision. No Referer

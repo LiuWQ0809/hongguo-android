@@ -164,6 +164,9 @@ public final class PlaybackNativeRecoveryTest {
             Exception rejected=reject(()->PlaybackSources.register(
                 model("auto",0).put("source","web"),VID,false));
             check(rejected.getMessage().contains("原生片源"),"拒绝网页地址");
+            Exception expired=reject(()->PlaybackSources.download(
+                "https://example.invalid/unregistered.mp4",new java.io.File("unreachable.mp4"),64,"auto"));
+            check(expired.getMessage().contains("原生片源已过期"),"拒绝绕过播放计划的旧地址");
             PlaybackSources.installPhoneLookup((s,v,q,c,t) -> {
                 throw new AppMediaSource.AppSourceException("拒绝播放","BUSINESS_REJECTED");
             });
