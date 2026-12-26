@@ -719,20 +719,14 @@ final class RegisteredPlaybackModel implements AutoCloseable {
          * OkHttp's h2 clients are answered); tests inject a capturing fake. The pin is the
          * CDN node this attempt targets (null = system resolution). */
         interface Engine { OfficialApiClient.Response call(URI uri, OfficialApiClient.Request request, int timeoutMs, java.net.InetAddress pin) throws Exception; }
-        interface NodeSelector { java.net.InetAddress select(String host); }
         private final Engine engine;
-        private final NodeSelector nodeSelector;
         // One lookup owns its calls, while SHARED_CLIENT still owns the shared h2 pool.
         // The same monitor serializes close and registration: a call created while
         // close is running either joins its owner's cancellation snapshot or never executes.
         private final java.util.Set<okhttp3.Call> activeCalls = new java.util.HashSet<>();
         private volatile boolean closed;
-        ModelHttpTransport() { this.engine = this::productionOkhttpCall; this.nodeSelector = this::nextNode; }
-        // An injected wire engine is offline unless its test explicitly supplies a selector.
-        ModelHttpTransport(Engine engine) { this(engine, host -> null); }
-        ModelHttpTransport(Engine engine, NodeSelector nodeSelector) {
-            this.engine = Objects.requireNonNull(engine); this.nodeSelector = Objects.requireNonNull(nodeSelector);
-        }
+        ModelHttpTransport() { this.engine = this::productionOkhttpCall; }
+        ModelHttpTransport(Engine engine) { this.engine = Objects.requireNonNull(engine); }
         @Override public void close() {
             okhttp3.Call[] owned;
             synchronized (activeCalls) {
@@ -761,10 +755,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             if (closed || Thread.currentThread().isInterrupted()) throw new InterruptedIOException("App片源请求已取消");
             if (System.nanoTime() >= deadline) throw new SocketTimeoutException("App片源请求总等待超时");
         }
-        /** OkHttp engine: h2 via ALPN, exact signed headers, callTimeout bounds the whole exchange.
-         * The model endpoints sit on a rotating CDN pool where some nodes hollow requests with
-         * empty 200s while others serve; the engine pins each request to one node from the
-         * pool (system answer when unavailable) and the fetch ladder rotates the node. */
+        // All requests retain the full address list selected by Android and OkHttp.
         private OfficialApiClient.Response productionOkhttpCall(URI uri, OfficialApiClient.Request request, int timeoutMs, java.net.InetAddress pin) throws Exception {
             okhttp3.OkHttpClient.Builder client = SHARED_CLIENT.newBuilder()
                 .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS).readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
@@ -820,24 +811,12 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         @Override public OfficialApiClient.Response execute(OfficialApiClient.Request request) throws Exception {
             check(request.deadlineNanos); URI uri = validate(request);
             check(request.deadlineNanos); int timeout = (int) Math.max(1, Math.min(7000, TimeUnit.NANOSECONDS.toMillis(request.deadlineNanos - System.nanoTime())));
-            // Compatibility GET retains OkHttp's full system DNS address list and
-            // route selection. The existing POST node-selection policy is unchanged.
-            java.net.InetAddress pin = request.method.equals("GET") ? null : nodeSelector.select(uri.getHost());
             try {
-                OfficialApiClient.Response response = engine.call(uri, request, timeout, pin);
+                OfficialApiClient.Response response = engine.call(uri, request, timeout, null);
                 check(request.deadlineNanos);
                 return response;
             } catch (Exception failure) { check(request.deadlineNanos); throw failure; }
         }
-        /** One CDN node per attempt, rotating over the current DNS answer; null = system resolution. */
-        private java.net.InetAddress nextNode(String host) {
-            try {
-                java.net.InetAddress[] nodes = java.net.InetAddress.getAllByName(host);
-                int index = nodeCursor.getAndIncrement() % nodes.length;
-                return nodes[index];
-            } catch (Exception broken) { return null; }
-        }
-        private static final java.util.concurrent.atomic.AtomicInteger nodeCursor = new java.util.concurrent.atomic.AtomicInteger();
     }
     /** Shared OkHttp client for the whole registered-identity lifecycle (register + model). */
     static okhttp3.OkHttpClient modelSharedClient() { return ModelHttpTransport.sharedClient(); }

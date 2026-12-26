@@ -198,19 +198,19 @@ public final class RegisteredPlaybackModelTest {
    calls.set(0);Exception fallback=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET"))return response(200,"");throw new ConnectException("synthetic fallback refusal");}).fetch(VID));
    check(fallback instanceof RegisteredPlaybackModel.ModelError&&"ECONNREFUSED".equals(((RegisteredPlaybackModel.ModelError)fallback).code)&&calls.get()==2,"empty tab falls through to the POST and its refusal stays typed and terminal");
   });
-  group("compatibility GET uses the full DNS list while POST retains its selected pin",()->{
-   InetAddress selected=InetAddress.getByAddress(new byte[]{1,1,1,1});AtomicInteger selectors=new AtomicInteger(),engines=new AtomicInteger();List<InetAddress>pins=new ArrayList<>();
+  group("取源 GET 与 POST 均保留系统完整地址列表",()->{
+   AtomicInteger engines=new AtomicInteger();List<InetAddress>pins=new ArrayList<>();
    RegisteredPlaybackModel.ModelHttpTransport.Engine engine=(uri,r,timeout,pin)->{engines.incrementAndGet();pins.add(pin);return response(200,"{}");};
-   try(RegisteredPlaybackModel.ModelHttpTransport transport=new RegisteredPlaybackModel.ModelHttpTransport(engine,host->{selectors.incrementAndGet();return selected;})){
+   try(RegisteredPlaybackModel.ModelHttpTransport transport=new RegisteredPlaybackModel.ModelHttpTransport(engine)){
     long deadline=System.nanoTime()+5_000_000_000L;
     transport.execute(new OfficialApiClient.Request(RegisteredPlaybackModel.VIDEO_TAB_API+"?video_id="+VID,"GET",Collections.emptyMap(),new byte[0],deadline));
-    check(selectors.get()==0&&pins.get(0)==null,"GET never resolves/selects a singleton pin before OkHttp");
+    check(pins.get(0)==null,"GET never resolves/selects a singleton pin before OkHttp");
     transport.execute(new OfficialApiClient.Request(PlaybackSignerV5.PLAYER_V1_API+"?x=1","POST",Collections.emptyMap(),new byte[]{1},deadline));
-    check(selectors.get()==1&&pins.get(1)==selected,"v5 POST keeps its selected node");
+    check(pins.get(1)==null,"v5 POST 使用完整地址列表");
     transport.execute(new OfficialApiClient.Request(RegisteredPlaybackModel.API+"?x=1","POST",Collections.emptyMap(),new byte[]{1},deadline));
-    check(selectors.get()==2&&pins.get(2)==selected&&engines.get()==3,"legacy POST keeps its selected node and one wire execution per request");
+    check(pins.get(2)==null&&engines.get()==3,"兼容请求使用完整地址列表，每次逻辑请求只交给网络层一次");
    }
-   System.out.println("MODEL_DNS_POLICY_OK getPin=null getSelectorCalls=0 postSelectorCalls=2 engineCalls=3 networkRequests=0");
+   System.out.println("MODEL_DNS_POLICY_OK getPin=null postPin=null engineCalls=3 networkRequests=0");
   });
   group("zero-byte gzip headers preserve empty-model and backoff classification",()->{
    RegisteredPlaybackModel.resetRotationQuotaForTest();
