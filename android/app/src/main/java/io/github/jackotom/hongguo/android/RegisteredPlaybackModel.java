@@ -180,28 +180,9 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             // GET leads and the v5 POST and the legacy tab GET follow (each was the sole
             // served shape earlier that week). When every shape answers hollow for a
             // foreground fetch, rotate the identity once (fresh registration, 30s quota)
-            // and walk the same ladder on it. A degraded identity instead answers with
-            // business denials (code!=0): those also rotate once, bounded by a process
-            // allowance so a looping failure cannot spend registrations forever. HTTP,
-            // format failures, service backoff and trial markers stay terminal;
-            // speculative prefetch never spends a registration.
+            // and try once more. A business refusal always ends this selection.
             String[] used = identity;
-            ModelSelection projected;
-            try {
-                projected = resolve(did, iid, cdid, vid, cookies);
-            } catch (ModelError denialFailure) {
-                if (!"BUSINESS_DENIED".equals(denialFailure.code) || speculative
-                    || !denialAutoRotateAllowed() || !mayRotateForeground()) throw denialFailure;
-                noteDenialRotation();
-                String[] rotated = reRegister();
-                if (rotated == null) throw denialFailure;
-                String rCdid = rotated.length > 2 && rotated[2] != null && !rotated[2].isEmpty() ? rotated[2] : PlaybackSignerV5.newCdid();
-                String rCookies = rotated.length > 3 && rotated[3] != null ? rotated[3] : "";
-                traceV5("denial-rotated did=" + rotated[0]);
-                projected = resolve(rotated[0], rotated[1], rCdid, vid, rCookies);
-                used = rotated;
-                cdid = rCdid;
-            }
+            ModelSelection projected = resolve(did, iid, cdid, vid, cookies);
             if (projected == null) {
                 if (speculative || !mayRotateForeground()) throw new ModelError("App接口未返回有效数据", "APP_EMPTY_RESPONSE");
                 String[] rotated = reRegister();
@@ -528,9 +509,6 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         catch (Exception invalid) { check(); throw new ModelError("App片源模型响应格式无效", "APP_INVALID_RESPONSE"); }
         requirePlayback(envelope);
         if (!zero(envelope.opt("code")) || envelope.has("error_code") && !zero(envelope.opt("error_code")))
-            // code!=0 is how a degraded identity is told no; the denial-rotation path
-            // (BUSINESS_DENIED) treats it as transient. Trial markers below stay
-            // BUSINESS_REJECTED: those describe the episode, not the identity.
             throw new ModelError("App接口暂未提供本集播放信息", "BUSINESS_DENIED");
         // The legacy POST nests the entry under data[vid]; video_tab adds one more video_model_data
         // layer; player/v1 groups the episode map under data["1004"].
