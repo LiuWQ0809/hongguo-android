@@ -137,3 +137,18 @@ test('原生目录只返回前三集时下次打开重新读取，补齐后正�
   }
   assert.equal(reads, 2);
 });
+
+test('网络恢复后优先获取最新原生目录，不延长临时副本有效期', async () => {
+  let reads = 0;
+  const source = createSource(() => assert.fail('不能请求网页'), {
+    nativeDetail: async () => ({
+      seriesId: sid, episodeCount: 1, cachedDirectory: ++reads === 1,
+      episodes: [{ index: 1, vid: '1001' }],
+    }),
+  });
+  for (const expected of [true, false, false]) {
+    const result = await source.detail(sid, { nativeOnly: true });
+    assert.equal(result.cachedDirectory, expected);
+  }
+  assert.equal(reads, 2);
+});

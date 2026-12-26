@@ -327,7 +327,7 @@ export function createSource(request, { fallback, webFallback = !!fallback, sear
         return loadDetail(request, seriesId, html => parseDetail(html, seriesId));
       }, {
         refresh,
-        canCache: value => !nativeOnly || !(value.episodeCount > value.episodes.length),
+        canCache: value => !value.cachedDirectory && (!nativeOnly || !(value.episodeCount > value.episodes.length)),
       });
     },
     playback(seriesId, vid, { quality = 'auto' } = {}) {

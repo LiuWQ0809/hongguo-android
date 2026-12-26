@@ -1601,8 +1601,10 @@ function Detail({ seed, initialVid, resumeIntent, library, onBack, onOpen, onLib
     {seasonSelector}
     {!state.busy && !state.error && state.item && <>
       <section className="episode-section"><header><h2>选集</h2><span className="episode-count">{state.item?.episodes?.length || 0} 集</span><button className="text-toggle" type="button" disabled={!!batch?.running || mediaBusy} onClick={() => setBatchPanel(value => !value)}>{batchPanel ? '收起' : '批量下载'}</button></header>
-      {!isTv && state.item.episodeCount > episodes.length && (
-        <p role="status">已加载 {episodes.length} / {state.item.episodeCount} 集
+      {!isTv && (state.item.cachedDirectory || state.item.episodeCount > episodes.length) && (
+        <p role="status">{state.item.cachedDirectory
+          ? '暂时无法刷新，正在显示最近的选集列表。播放仍需联网。'
+          : `已加载 ${episodes.length} / ${state.item.episodeCount} 集`}
           <button className="text-toggle" type="button" disabled={!!operation || batch?.running}
             onClick={() => setReload(n => n + 1)}>重新加载分集</button>
         </p>

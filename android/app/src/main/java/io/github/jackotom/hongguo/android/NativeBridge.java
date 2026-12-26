@@ -410,7 +410,11 @@ final class NativeBridge {
                 respond(id, new JSONObject().put("opened", true), null);
                 break;
             }
-            case "nativeSeriesDetail": respond(id, NativeSeriesDetail.fetch(params.getString("seriesId")), null); break;
+            case "nativeSeriesDetail": {
+                String seriesId = params.getString("seriesId");
+                respond(id, BuildConfig.IS_TV ? NativeSeriesDetail.fetch(seriesId) : NativeSeriesDetail.forViewer(seriesId), null);
+                break;
+            }
             case "seriesPublishers": respond(id, SeriesPublisher.fetch(params.getJSONArray("seriesIds")), null); break;
             case "homeFeed": {
                 int offset = params == null ? 0 : Math.max(0, params.optInt("offset", 0));
