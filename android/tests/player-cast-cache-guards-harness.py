@@ -38,7 +38,10 @@ template = '''package io.github.jackotom.hongguo.android;
 import java.io.*;import java.net.*;import java.util.*;import java.util.concurrent.*;import org.json.*;
 final class PlayerCastCacheGuardsHarness {
  final GuardWorker cacheWorker=new GuardWorker(),main=new GuardWorker();final GuardCache cache=new GuardCache();
- final Set<String> caching=new HashSet<>();final List<JSONObject> queue=new ArrayList<>();JSONObject series,queueSeries;PlaybackCache.QueueWindow localWindow=new PlaybackCache.QueueWindow(cache);
+ Future<?> prefetch; int prefetchedIndex;
+ interface PendingTransfers { boolean isEmpty(); }
+ final PendingTransfers caching=()->cacheWorker.pending.isEmpty() && (prefetch==null||prefetch.isDone());
+ final List<JSONObject> queue=new ArrayList<>();JSONObject series,queueSeries;PlaybackCache.QueueWindow localWindow=new PlaybackCache.QueueWindow(cache);
  boolean cleanup=true,offline,destroyed,castWasActive,autoplay=true;int current,generation=7,automaticCeiling;String actualQuality="720p";Uri manual;
  PlayerCastCacheGuardsHarness()throws Exception {PlaybackSources.reset();series=new JSONObject().put("seriesId","fixture-series");for(int i=1;i<=8;i++)queue.add(new JSONObject().put("vid","v"+i).put("index",i));}
  Uri downloaded(JSONObject target){return manual;}
@@ -48,6 +51,11 @@ final class PlayerCastCacheGuardsHarness {
 final class GuardWorker {
  final Deque<Runnable> pending=new ArrayDeque<>();boolean reject;
  void execute(Runnable task){if(reject)throw new RejectedExecutionException("fixture closed");pending.addLast(task);}
+ Future<?> submit(Runnable task){
+   FutureTask<Void> job = new FutureTask<>(task,null);
+   execute(job);
+   return job;
+ }
  void post(Runnable task){execute(task);}void flush(){int budget=100;while(!pending.isEmpty()){if(--budget==0)throw new AssertionError("unbounded work queue");pending.removeFirst().run();}}
 }
 final class Uri {final URI value;Uri(String raw){value=URI.create(raw);}static Uri parse(String raw){return new Uri(raw);}String getPath(){return value.getPath();}}
@@ -63,7 +71,9 @@ final class GuardCache {
  void fetch(String series,String vid,int index,String url,String quality){fetches.add(vid+":"+quality);ownerFetches.add(series+":"+vid+":"+index+":"+quality);if(duringFetch!=null)duringFetch.run();}
  void prune(String series,int index,int ahead){prunes.add(index+":"+ahead);}
 }
-final class RegisteredPlaybackLookup {static JSONObject resolve(String series,String vid,String quality,int ceiling,long timeoutMs){throw new AssertionError("lookup is owned by the source boundary in this fixture");}}
+final class RegisteredPlaybackLookup {
+ static final PlaybackSources.NativeLookup SPECULATIVE=RegisteredPlaybackLookup::resolve;
+ static JSONObject resolve(String series,String vid,String quality,int ceiling,long timeoutMs){throw new AssertionError("lookup is owned by the source boundary in this fixture");}}
 final class PlaybackSources {
  interface NativeLookup {JSONObject lookup(String series,String vid,String quality,int ceiling,long timeoutMs)throws Exception;}
  static final class Plan {final String url;final int playbackCeiling;Plan(String url){this(url,0);}Plan(String url,int ceiling){this.url=url;this.playbackCeiling=ceiling;}}
@@ -75,8 +85,8 @@ final class PlaybackSources {
  static Plan resolve(String series,String vid,String quality)throws IOException{calls.add(vid+":"+quality);owners.add(series+":"+vid+":"+quality);if(duringResolve!=null)duringResolve.run();if(fail)throw new IOException("fixture lookup failure");return new Plan("https://fixture.invalid/"+vid+".mp4");}
 }
 '''
-names=['pruneCache','cacheEpisode','schedulePrefetch']
+names=['pruneCache','schedulePrefetch']
 if 'PlaybackPlaylist.' in source:names+=['owner','mediaKey']
 if 'private static int stageCeiling(' in source:names+=['stageCeiling']
 Path(sys.argv[2]).write_text(template.replace('METHODS', '\n'.join(method(name) for name in names)))
-print('PLAYER_CAST_CACHE_BINDING actualMethods=pruneCache,cacheEpisode,schedulePrefetch boundaryDoubles=executor,cache,source networkRequests=0')
+print('PLAYER_CAST_CACHE_BINDING actualMethods=pruneCache,schedulePrefetch boundaryDoubles=executor,cache,source networkRequests=0')
