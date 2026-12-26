@@ -796,7 +796,12 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         private static OfficialApiClient.Response consume(okhttp3.Response response, OfficialApiClient.Request request) throws Exception {
             try {
                 int status = response.code();
-                if (status != 200) return new OfficialApiClient.Response(status, Collections.emptyMap(), new byte[0]);
+                if (status != 200) {
+                    String delay = response.header("Retry-After");
+                    Map<String,List<String>> hints = delay == null ? Collections.emptyMap()
+                        : Collections.singletonMap("Retry-After", Collections.singletonList(delay));
+                    return new OfficialApiClient.Response(status, hints, new byte[0]);
+                }
                 byte[] body = read(response.body().byteStream(), request.deadlineNanos);
                 return new OfficialApiClient.Response(status, response.headers().toMultimap(), body);
             } finally { response.close(); }

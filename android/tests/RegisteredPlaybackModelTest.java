@@ -192,8 +192,8 @@ public final class RegisteredPlaybackModelTest {
   group("tab connection classification preserves cancellation deadline and fallback POST errors",()->{
    AtomicInteger calls=new AtomicInteger();Exception canceled=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET"))return response(200,"");Thread.currentThread().interrupt();throw new ConnectException("synthetic canceled connect");}).fetch(VID));
    check(canceled instanceof InterruptedIOException&&!(canceled instanceof SocketTimeoutException)&&calls.get()==2,"cancel wins before ECONNREFUSED and no additional request");Thread.interrupted();
-   calls.set(0);long stop=System.nanoTime()+100_000_000L;
-   Exception expired=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET"))return response(200,"");Thread.sleep(150);throw new ConnectException("synthetic late connect");},stop).fetch(VID));
+   calls.set(0);long stop=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(500);
+   Exception expired=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET"))return response(200,"");TimeUnit.NANOSECONDS.sleep(r.deadlineNanos-System.nanoTime()+1_000_000L);throw new ConnectException("synthetic late connect");},stop).fetch(VID));
    check(expired instanceof SocketTimeoutException&&calls.get()==2,"original deadline wins before ECONNREFUSED after both tab GET and fallback POST");
    calls.set(0);Exception fallback=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET"))return response(200,"");throw new ConnectException("synthetic fallback refusal");}).fetch(VID));
    check(fallback instanceof RegisteredPlaybackModel.ModelError&&"ECONNREFUSED".equals(((RegisteredPlaybackModel.ModelError)fallback).code)&&calls.get()==2,"empty tab falls through to the POST and its refusal stays typed and terminal");
@@ -345,6 +345,15 @@ group("same identity recovers on the retry (UI-level)",()->{
    AtomicInteger calls=new AtomicInteger();Exception busy=reject(()->operation(r->registration(),r->{calls.incrementAndGet();return r.method.equals("POST")?new OfficialApiClient.Response(200,Collections.singletonMap("Retry-After",Arrays.asList("30")),new byte[0]):response(200,"");}).fetch(VID));
    check(busy instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)busy).code.equals("APP_SERVICE_BACKOFF")&&calls.get()==2,"compatibility service backoff is terminal too");
   });
+  group("临时维护要求稍后重试时停止当前请求",()->{
+   AtomicInteger calls=new AtomicInteger();
+   Exception busy=reject(()->operation(r->registration(),r->{
+    calls.incrementAndGet();
+    return new OfficialApiClient.Response(503,Collections.singletonMap("Retry-After",Arrays.asList("120")),new byte[0]);
+   }).fetch(VID));
+   check(busy instanceof RegisteredPlaybackModel.ModelError&&"APP_SERVICE_BACKOFF".equals(((RegisteredPlaybackModel.ModelError)busy).code)
+      &&calls.get()==1,"维护中的服务不应被连续请求");
+  });
   group("未获授权或限速时不访问其他接口",()->{
    for(int status:new int[]{401,403,429,451}){
     AtomicInteger calls=new AtomicInteger();
@@ -373,11 +382,11 @@ group("same identity recovers on the retry (UI-level)",()->{
    }finally{RegisteredPlaybackModel.identityStore(null);slot.delete();}
   });
   group("fallback cancellation and deadline never publish late compatibility models",()->{
-   AtomicInteger calls=new AtomicInteger();long stop=System.nanoTime()+100_000_000L;
-   Exception late=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET")){Thread.sleep(150);return response(200,tabEnvelope(VID,model()));}return response(200,"");},stop).fetch(VID));
+   AtomicInteger calls=new AtomicInteger();long stop=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(500);
+   Exception late=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET")){TimeUnit.NANOSECONDS.sleep(r.deadlineNanos-System.nanoTime()+1_000_000L);return response(200,tabEnvelope(VID,model()));}return response(200,"");},stop).fetch(VID));
    check(late instanceof SocketTimeoutException&&calls.get()==1,"leading tab GET shares the original deadline and rejects late success");
-   calls.set(0);long postStop=System.nanoTime()+100_000_000L;
-   Exception tooLate=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET"))return response(200,"");Thread.sleep(150);return response(200,"");},postStop).fetch(VID));
+   calls.set(0);long postStop=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(500);
+   Exception tooLate=reject(()->operation(r->registration(),r->{calls.incrementAndGet();if(r.method.equals("GET"))return response(200,"");TimeUnit.NANOSECONDS.sleep(r.deadlineNanos-System.nanoTime()+1_000_000L);return response(200,"");},postStop).fetch(VID));
    check(tooLate instanceof SocketTimeoutException&&calls.get()==2,"expired fallback POST never publishes a late model");
    CountDownLatch entered=new CountDownLatch(1),released=new CountDownLatch(1);AtomicReference<Throwable>result=new AtomicReference<>();AtomicBoolean closed=new AtomicBoolean();
    OfficialApiClient.Transport model=new OfficialApiClient.Transport(){public OfficialApiClient.Response execute(OfficialApiClient.Request r)throws Exception{if(r.method.equals("POST"))return response(200,"");entered.countDown();while(released.getCount()>0)try{released.await();}catch(InterruptedException ignored){}return response(200,tabEnvelope(VID,model()));}public void close(){closed.set(true);released.countDown();}};
