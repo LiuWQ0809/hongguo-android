@@ -219,6 +219,17 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         return MISSING_MODEL.equals(failure.code) || SPLIT_MODEL.equals(failure.code);
     }
 
+    private static boolean stopForService(ModelError failure) {
+        return "BUSINESS_DENIED".equals(failure.code) || "BUSINESS_REJECTED".equals(failure.code)
+            || "APP_SERVICE_BACKOFF".equals(failure.code);
+    }
+
+    private static void checkStatus(int status) throws ModelError {
+        if (status == 401 || status == 403 || status == 451)
+            throw new ModelError("红果未授权本集播放", "BUSINESS_REJECTED");
+        if (status == 429) throw new ModelError("播放服务繁忙，请稍后重试", "APP_SERVICE_BACKOFF");
+    }
+
     /** A valid but incomplete model may recover on a different route for the same episode. */
     private static boolean recoverable(ModelError failure) {
         return "APP_EMPTY_RESPONSE".equals(failure.code) || "HTTP_ERROR".equals(failure.code) || incompleteModel(failure);
@@ -236,7 +247,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             check();
             // An empty SDK answer counts towards the hollow fast-fail like any other empty v5 answer.
             if ("APP_EMPTY_RESPONSE".equals(failure.code)) noteHollowFetch();
-            if ("APP_SERVICE_BACKOFF".equals(failure.code) || "BUSINESS_REJECTED".equals(failure.code)) throw failure;
+            if (stopForService(failure)) throw failure;
             traceV5("sdk not adopted: " + failure.code);
             return null;
         }
@@ -318,7 +329,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         try { return new ModelSelection(videoTabV5(did, iid, cdid, vid), true); }
         catch (ModelError tabFailure) {
             check();
-            if ("BUSINESS_REJECTED".equals(tabFailure.code)) throw tabFailure;
+            if (stopForService(tabFailure)) throw tabFailure;
             if (incompleteModel(tabFailure)) incomplete = tabFailure;
         } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
         try { return new ModelSelection(playerV1(did, iid, cdid, vid), false); }
@@ -331,7 +342,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
         try { return new ModelSelection(videoTab(did, iid, cdid, vid, cookies), false); }
         catch (ModelError tabFailure) {
             check();
-            if ("BUSINESS_REJECTED".equals(tabFailure.code)) throw tabFailure;
+            if (stopForService(tabFailure)) throw tabFailure;
             if (incompleteModel(tabFailure)) incomplete = tabFailure;
         } catch (java.util.zip.ZipException | java.io.EOFException tabFailure) { check(); }
         if (incomplete != null) throw incomplete;
@@ -476,6 +487,9 @@ final class RegisteredPlaybackModel implements AutoCloseable {
     private JSONObject adopt(OfficialApiClient.Response response, String vid, long deadline) throws Exception {
         check();
         if (response == null || response.body.length > MAX_BYTES) throw new ModelError("App片源模型响应超过大小限制", "APP_INVALID_RESPONSE");
+        checkStatus(response.status);
+        if (response.status != 200 && !response.header("Retry-After").trim().isEmpty())
+            throw new ModelError("播放服务繁忙，请稍后重试", "APP_SERVICE_BACKOFF");
         if (response.status != 200) throw new ModelError("App片源服务返回 HTTP " + response.status, "HTTP_ERROR");
         byte[] data = response.body;
         String encoding = response.header("Content-Encoding");
@@ -550,6 +564,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
                     .put("headers", new JSONObject().put("User-Agent", PlaybackSignerV5.PLAYER_V1_UA));
                 JSONObject reply = AppTransport.request(request);
                 traceV5("compatible model vid=" + vid + " http=" + reply.optInt("status"));
+                checkStatus(reply.optInt("status"));
                 if (reply.optInt("status") != 200) continue;
                 JSONObject alternate = verifiedCompatibility(new JSONObject(reply.optString("body")), model, vid);
                 if (alternate == null) continue;
@@ -558,7 +573,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
                 if (result != null) return result;
             } catch (Exception error) {
                 check();
-                if (error instanceof ModelError && "BUSINESS_REJECTED".equals(((ModelError) error).code)) throw error;
+                if (error instanceof ModelError && stopForService((ModelError) error)) throw error;
             }
         }
         return null;

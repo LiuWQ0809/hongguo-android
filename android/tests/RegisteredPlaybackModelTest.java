@@ -221,8 +221,8 @@ public final class RegisteredPlaybackModelTest {
     String outcome;
     try{JSONObject out=op.fetch(VID,name.equals("speculative"));outcome=out.has("video_model")?"MODEL":"MISSING";}
     catch(Exception failure){outcome=failure instanceof RegisteredPlaybackModel.ModelError?((RegisteredPlaybackModel.ModelError)failure).code:failure.getClass().getSimpleName();}
-    String expected=name.equals("recover")?"MODEL":name.equals("backoff")?"APP_SERVICE_BACKOFF":name.equals("unknown-encoding")?"APP_INVALID_RESPONSE":name.equals("malformed")?"ZipException":name.equals("truncated")?"EOFException":"APP_EMPTY_RESPONSE";
-    int expectedRequests=name.equals("recover")?1:name.equals("speculative")?3:name.equals("double-empty")||name.equals("tab-backoff")?6:2;
+    String expected=name.equals("recover")?"MODEL":name.endsWith("backoff")?"APP_SERVICE_BACKOFF":name.equals("unknown-encoding")?"APP_INVALID_RESPONSE":name.equals("malformed")?"ZipException":name.equals("truncated")?"EOFException":"APP_EMPTY_RESPONSE";
+    int expectedRequests=name.equals("recover")||name.endsWith("backoff")?1:name.equals("speculative")?3:name.equals("double-empty")?6:2;
     System.out.println("ZERO_GZIP_CASE name="+name+" outcome="+outcome+" requests="+calls.get()+" expected="+expected+" expectedRequests="+expectedRequests);
     if(!outcome.equals(expected)||calls.get()!=expectedRequests)mismatches.add(name);
    }
@@ -325,7 +325,7 @@ group("same identity recovers on the retry (UI-level)",()->{
     AtomicInteger calls=new AtomicInteger();Map<String,List<String>>headers=new LinkedHashMap<>();headers.put(spelling,Arrays.asList("30"));if(packed)headers.put("Content-Encoding",Arrays.asList("gzip"));
     byte[] body=" \n\t ".getBytes(StandardCharsets.UTF_8);byte[] wire=packed?gzip(body):body;
     Exception busy=reject(()->operation(r->registration(),r->{calls.incrementAndGet();return new OfficialApiClient.Response(200,headers,wire);}).fetch(VID));
-    check(busy instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)busy).code.equals("APP_SERVICE_BACKOFF")&&calls.get()==2,"tab backoff falls to the POST whose busy header stays terminal");
+    check(busy instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)busy).code.equals("APP_SERVICE_BACKOFF")&&calls.get()==1,"首个接口要求稍后重试时不发第二次请求");
    }
    AtomicInteger calls=new AtomicInteger();Map<String,List<String>>blank=Collections.singletonMap("Retry-After",Arrays.asList(" \t "));
    check(operation(r->registration(),r->{calls.incrementAndGet();return r.method.equals("POST")?new OfficialApiClient.Response(200,blank,new byte[0]):response(200,tabEnvelope(VID,model()));}).fetch(VID).has("video_model")&&calls.get()==1,"leading tab GET with a blank backoff field elsewhere serves the model");
@@ -338,20 +338,29 @@ group("same identity recovers on the retry (UI-level)",()->{
     String code=((RegisteredPlaybackModel.ModelError)bad).code;
     check(calls.get()==("BUSINESS_REJECTED".equals(code)?1:2),"only a malformed reply allows an alternate request");
    }
-   for(int code:new int[]{302,403,429,500}){
+   for(int code:new int[]{302,500}){
     AtomicInteger calls=new AtomicInteger();Exception bad=reject(()->operation(r->registration(),r->{calls.incrementAndGet();return response(code,tabEnvelope(VID,model()));}).fetch(VID));
     check(bad instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)bad).code.equals("HTTP_ERROR")&&calls.get()==2,"compatibility HTTP failure stays typed and terminal");
    }
    AtomicInteger calls=new AtomicInteger();Exception busy=reject(()->operation(r->registration(),r->{calls.incrementAndGet();return r.method.equals("POST")?new OfficialApiClient.Response(200,Collections.singletonMap("Retry-After",Arrays.asList("30")),new byte[0]):response(200,"");}).fetch(VID));
    check(busy instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)busy).code.equals("APP_SERVICE_BACKOFF")&&calls.get()==2,"compatibility service backoff is terminal too");
   });
+  group("未获授权或限速时不访问其他接口",()->{
+   for(int status:new int[]{401,403,429,451}){
+    AtomicInteger calls=new AtomicInteger();
+    Exception denied=reject(()->operation(r->registration(),r->{calls.incrementAndGet();return response(status,"");}).fetch(VID));
+    String reason=status==429?"APP_SERVICE_BACKOFF":"BUSINESS_REJECTED";
+    check(denied instanceof RegisteredPlaybackModel.ModelError && reason.equals(((RegisteredPlaybackModel.ModelError)denied).code)
+      &&calls.get()==1,"保留服务端拒绝或限速结果 "+status);
+   }
+  });
   group("明确拒绝时停止取源且不重新登记",()->{
    RegisteredPlaybackModel.resetRotationQuotaForTest();
    AtomicInteger calls=new AtomicInteger();Exception denied=reject(()->operation(r->registration(),r->{calls.incrementAndGet();return response(200,"{\"code\":1,\"data\":{}}");}).fetch(VID));
-   check(denied instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)denied).code.equals("BUSINESS_DENIED")&&calls.get()==2,"业务拒绝必须原样上报，不重复登记和发送");
+   check(denied instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)denied).code.equals("BUSINESS_DENIED")&&calls.get()==1,"业务拒绝必须原样上报，不重复登记和发送");
    AtomicInteger single=new AtomicInteger();RegisteredPlaybackModel.resetRotationQuotaForTest();
    Exception quick=reject(()->operation(r->registration(),r->{single.incrementAndGet();return response(200,"{\"code\":1,\"data\":{}}");},System.nanoTime()+100_000_000L).fetch(VID));
-   check(quick instanceof RegisteredPlaybackModel.ModelError&&single.get()==2,"a nearly-expired budget cannot spend a rotation");
+   check(quick instanceof RegisteredPlaybackModel.ModelError&&single.get()==1,"a nearly-expired budget cannot spend a rotation");
   });
   group("compatibility success persists all identity fields without returning them",()->{
    java.io.File slot=java.io.File.createTempFile("hongguo-model-identity-",".json");RegisteredPlaybackModel.identityStore(slot);
@@ -431,7 +440,7 @@ group("only media projection reaches RPC and source objects are deeply isolated"
    List<String> bad=new ArrayList<>(Arrays.asList("{}","[]","{bad}","{\"code\":1,\"data\":{}}","{\"code\":false,\"data\":{}}","{\"code\":0,\"error_code\":1,\"data\":{}}","{\"code\":0,\"data\":{\"error_code\":1}}"));
    for(String key:new String[]{"item_id","episode_id"}){bad.add(new JSONObject().put("code",0).put(key,"123").put("data",new JSONObject().put("video_model",model())).toString());bad.add(envelope(model().put(key,"123")));}
    for(String body:bad)check(reject(()->operation(r->registration(),r->response(200,body)).fetch(VID)) instanceof RegisteredPlaybackModel.ModelError,"invalid response cannot appear successful");
-   for(int status:new int[]{301,302,307,403,500}){AtomicInteger calls=new AtomicInteger();check(reject(()->operation(r->registration(),r->{calls.incrementAndGet();return response(status,envelope(model()));}).fetch(VID)) instanceof RegisteredPlaybackModel.ModelError,"non200 refused");check(calls.get()==2,"one tab GET and one v5 POST for an HTTP refusal");}
+   for(int status:new int[]{301,302,307,500}){AtomicInteger calls=new AtomicInteger();check(reject(()->operation(r->registration(),r->{calls.incrementAndGet();return response(status,envelope(model()));}).fetch(VID)) instanceof RegisteredPlaybackModel.ModelError,"non200 refused");check(calls.get()==2,"one tab GET and one v5 POST for an HTTP refusal");}
   });
   group("empty and oversized raw or gzip model bodies have precise bounded failures",()->{
    Exception empty=reject(()->operation(r->registration(),r->response(200,"  ")).fetch(VID));check(empty instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)empty).code.equals("APP_EMPTY_RESPONSE"),"empty model typed not success");
