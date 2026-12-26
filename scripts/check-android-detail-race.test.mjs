@@ -121,3 +121,19 @@ test('手机端隔离网页目录，手动重试绕过旧的三集目录', async
   assert.equal(fresh.episodes[3].vid, '1004');
   assert.equal(pages, before);
 });
+
+test('原生目录只返回前三集时下次打开重新读取，补齐后正常缓存', async () => {
+  let reads = 0;
+  const source = createSource(() => assert.fail('不能请求网页'), {
+    nativeDetail: async () => ({
+      seriesId: sid,
+      episodeCount: 12,
+      episodes: Array.from({ length: ++reads === 1 ? 3 : 12 }, (_, i) => ({ index: i + 1, vid: String(1001 + i) })),
+    }),
+  });
+  for (const expected of [3, 12, 12]) {
+    const detail = await source.detail(sid, { nativeOnly: true });
+    assert.equal(detail.episodes.length, expected);
+  }
+  assert.equal(reads, 2);
+});

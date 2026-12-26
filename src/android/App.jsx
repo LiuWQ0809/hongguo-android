@@ -1601,6 +1601,12 @@ function Detail({ seed, initialVid, resumeIntent, library, onBack, onOpen, onLib
     {seasonSelector}
     {!state.busy && !state.error && state.item && <>
       <section className="episode-section"><header><h2>选集</h2><span className="episode-count">{state.item?.episodes?.length || 0} 集</span><button className="text-toggle" type="button" disabled={!!batch?.running || mediaBusy} onClick={() => setBatchPanel(value => !value)}>{batchPanel ? '收起' : '批量下载'}</button></header>
+      {!isTv && state.item.episodeCount > episodes.length && (
+        <p role="status">已加载 {episodes.length} / {state.item.episodeCount} 集
+          <button className="text-toggle" type="button" disabled={!!operation || batch?.running}
+            onClick={() => setReload(n => n + 1)}>重新加载分集</button>
+        </p>
+      )}
       {batchPanel && <div className="batch-panel" role="group" aria-label="批量下载">
         <div className="batch-range">
           <label htmlFor="batch-start">起始集<input id="batch-start" type="number" min={1} max={episodes.length} value={batchStart} onChange={(event) => setBatchStart(event.target.value)} /></label>

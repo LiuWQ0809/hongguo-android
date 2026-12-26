@@ -263,13 +263,13 @@ export function createSource(request, { fallback, webFallback = !!fallback, sear
   if (newReleases !== undefined && typeof newReleases !== 'function') throw error('上新补搜必须是请求函数', 'INVALID_INPUT');
   const pagedSearch = searchPage === undefined ? null : createFallbackSearch(searchPage, request, { newReleases });
   const cache = new Map(), pending = new Map();
-  const cachedLoad = (key, execute, { refresh = false } = {}) => {
+  const cachedLoad = (key, execute, { refresh = false, canCache = () => true } = {}) => {
     if (refresh) cache.delete(key);
     const cached = cache.get(key);
     if (!refresh && cached?.expires > Date.now()) return Promise.resolve(cached.value);
     if (!refresh && pending.has(key)) return pending.get(key);
     const task = Promise.resolve().then(execute).then(value => {
-      if (pending.get(key) === task) {
+      if (pending.get(key) === task && canCache(value)) {
         cache.set(key, { value, expires: Date.now() + CACHE_MS });
         if (cache.size > 64) cache.delete(cache.keys().next().value);
       }
@@ -325,7 +325,10 @@ export function createSource(request, { fallback, webFallback = !!fallback, sear
         }
         if (nativeOnly) throw error('原生分集服务尚未就绪', 'DETAIL_UNAVAILABLE');
         return loadDetail(request, seriesId, html => parseDetail(html, seriesId));
-      }, { refresh });
+      }, {
+        refresh,
+        canCache: value => !nativeOnly || !(value.episodeCount > value.episodes.length),
+      });
     },
     playback(seriesId, vid, { quality = 'auto' } = {}) {
       requireId(seriesId, '剧集编号'); requireId(vid, '分集编号');
