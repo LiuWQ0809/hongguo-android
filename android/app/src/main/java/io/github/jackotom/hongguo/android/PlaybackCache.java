@@ -20,7 +20,7 @@ final class PlaybackCache {
         if (instance == null) instance = new PlaybackCache(context);
         return instance;
     }
-    static final class CastWindow implements AutoCloseable {
+    static final class CastWindow implements java.io.Closeable {
         private final PlaybackCachePolicy.CastWindow lease;
         private CastWindow(PlaybackCachePolicy.CastWindow lease) { this.lease = lease; }
         void moveTo(int currentIndex) { lease.moveTo(currentIndex); }
@@ -28,10 +28,11 @@ final class PlaybackCache {
     }
     CastWindow openCastWindow(String sid, int currentIndex) { return new CastWindow(policy.openCastWindow(sid, currentIndex)); }
     CastWindow openCastWindow(String sid, int currentIndex, boolean cleanup) { return new CastWindow(policy.openCastWindow(sid, currentIndex, cleanup)); }
-    static final class QueueWindow implements AutoCloseable {
+    static final class QueueWindow implements java.io.Closeable {
         private final PlaybackCachePolicy.QueueWindow lease;
         private QueueWindow(PlaybackCachePolicy.QueueWindow lease) { this.lease=lease; }
         void moveTo(int position) { lease.moveTo(position); }
+        void moveToNoPrune(int position) { lease.moveToNoPrune(position); }
         void prune() { lease.prune(); }
         @Override public void close() { lease.close(); }
     }
@@ -61,6 +62,9 @@ final class PlaybackCache {
     }
     File find(String sid,String vid,int index,String quality,int ceiling) throws Exception {
         discardLegacyAuto(sid,vid,index,quality);return policy.find(sid,playbackCacheVid(vid,quality,ceiling),index);
+    }
+    File awaitInFlight(String sid,String vid,int index,String quality,int ceiling) throws Exception {
+        discardLegacyAuto(sid,vid,index,quality);return policy.awaitInFlight(sid,playbackCacheVid(vid,quality,ceiling),index);
     }
     void protect(String sid,String vid,int index,String quality,int ceiling) {policy.protect(sid,playbackCacheVid(vid,quality,ceiling),index);}
     void release(String sid,String vid,int index,String quality,int ceiling) {policy.release(sid,playbackCacheVid(vid,quality,ceiling),index);}

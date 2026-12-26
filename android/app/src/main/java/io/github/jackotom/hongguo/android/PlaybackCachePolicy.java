@@ -4,9 +4,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -42,7 +39,7 @@ final class PlaybackCachePolicy {
     private boolean trimAfterRelease;
 
     /** A bounded retention lease, not a file reader; protectedKeys still owns reader safety. */
-    final class CastWindow implements AutoCloseable {
+    final class CastWindow implements java.io.Closeable {
         private final String series;
         private final boolean cleanup;
         private int currentIndex;
@@ -85,7 +82,7 @@ final class PlaybackCachePolicy {
         final Set<Integer> indexes = new HashSet<>();
         QueueRetention(boolean cleanup) { this.cleanup = cleanup; }
     }
-    final class QueueWindow implements AutoCloseable {
+    final class QueueWindow implements java.io.Closeable {
         private final List<QueueEntry> entries;
         private final Set<String> scope = new HashSet<>();
         private final Map<String,QueueRetention> ownRetention = new HashMap<>(), latestRetention = new HashMap<>();
@@ -121,6 +118,17 @@ final class PlaybackCachePolicy {
             synchronized(PlaybackCachePolicy.this) {
                 if(position<0||position>=entries.size())throw new IllegalArgumentException("缓存队列位置无效");
                 if(closed)return;current=position;refreshRetention();prune();
+            }
+        }
+        /** Updates window coordinates and marks obsolete transfers without blocking the caller on disk deletion. */
+        void moveToNoPrune(int position) {
+            synchronized(PlaybackCachePolicy.this) {
+                if(position<0||position>=entries.size())throw new IllegalArgumentException("缓存队列位置无效");
+                if(closed)return;current=position;refreshRetention();
+                for(Map.Entry<String,Flight> pending:flights.entrySet()) {
+                    Flight flight=pending.getValue();
+                    if(shouldPrune(flight.series,flight.index)&&!inCastWindow(flight.series,flight.index)&&!protectedKeys.containsKey(pending.getKey()))flight.obsolete=true;
+                }
             }
         }
         /** Also usable by a late reader release after close; only this queue's owned cache is eligible. */
@@ -257,6 +265,28 @@ final class PlaybackCachePolicy {
         if (!file.delete() && file.exists()) throw new IOException("清理播放缓存失败");
     }
     synchronized File find(String sid, String vid, int index) throws IOException { return findKey(key(sid, vid, index)); }
+    /** Joins an already-running background prefetch for the same cache entry without re-resolving its URL.
+     *  Returns null immediately if no transfer is in flight or if the background transfer fails. */
+    File awaitInFlight(String sid, String vid, int index) throws IOException {
+        String key = key(sid, vid, index);
+        synchronized (this) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("播放缓存任务已取消");
+            File hit = findKey(key);
+            if (hit != null) return hit;
+            Flight flight = flights.get(key);
+            if (flight == null || flight.invalidated) return null;
+            flight.obsolete = false;
+            while (!flight.complete) {
+                try { wait(); }
+                catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new InterruptedIOException("播放缓存任务已取消");
+                }
+            }
+            if (flight.error != null) return null;
+            return flight.result;
+        }
+    }
     private File findKey(String key) throws IOException {
         ensureDirectory();
         File file = new File(directory, key);
