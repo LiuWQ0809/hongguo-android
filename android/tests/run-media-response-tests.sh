@@ -9,5 +9,6 @@ fi
 JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 TMP="$(mktemp -d -t hongguo-media-response.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
-"$JAVA_HOME/bin/javac" -encoding UTF-8 -d "$TMP" "$SOURCE_ROOT/android/app/src/main/java/io/github/jackotom/hongguo/android/NetworkGuard.java" "$ROOT/android/tests/MediaResponseTest.java"
-"$JAVA_HOME/bin/java" -cp "$TMP" io.github.jackotom.hongguo.android.MediaResponseTest
+JSON_JAR="${JSON_JAR:-$HOME/.m2/repository/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar}"
+"$JAVA_HOME/bin/javac" -encoding UTF-8 -cp "$JSON_JAR" -d "$TMP" "$ROOT/android/tests/host-platform/android/os/Build.java" "$SOURCE_ROOT/android/app/src/main/java/io/github/jackotom/hongguo/android/NetworkGuard.java" "$ROOT/android/tests/MediaResponseTest.java"
+"$JAVA_HOME/bin/java" -cp "$TMP:$JSON_JAR" io.github.jackotom.hongguo.android.MediaResponseTest

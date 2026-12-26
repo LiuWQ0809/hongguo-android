@@ -389,7 +389,7 @@ final class NetworkGuard {
                             int colon = row.indexOf(':');
                             if (colon <= 0) throw new IOException("片源响应头无效");
                             String name = row.substring(0, colon).toLowerCase(Locale.ROOT);
-                            if (headers.containsKey(name) && Arrays.asList("content-length", "transfer-encoding", "content-encoding", "location").contains(name)) throw new IOException("片源响应头重复");
+                            if (headers.containsKey(name) && Arrays.asList("content-length", "transfer-encoding", "content-encoding", "content-range", "location").contains(name)) throw new IOException("片源响应头重复");
                             headers.put(name, row.substring(colon + 1).trim());
                         }
                         if (Arrays.asList(301, 302, 303, 307, 308).contains(status)) {
@@ -397,7 +397,7 @@ final class NetworkGuard {
                             uri = mediaRedirect(uri, headers.get("location"));
                             continue;
                         }
-                        if (status != 200) throw new IOException("片源响应 HTTP " + status);
+                        checkFullMediaResponse(status, headers, maxBytes);
                         touchedDestination = true;
                         try (FileOutputStream output = new FileOutputStream(destination)) {
                             streamMediaBody(input, output, headers, maxBytes, deadline, progress);
@@ -414,6 +414,19 @@ final class NetworkGuard {
             if (touchedDestination && !complete && destination.exists() && !destination.delete()) destination.deleteOnExit();
         }
     }
+    // 有些媒体节点对整集 GET 返回 206。只接收精确覆盖整个文件的范围。
+    static void checkFullMediaResponse(int status, Map<String,String> headers, long limit) throws IOException {
+        if (status != 200 && status != 206) throw new IOException("片源响应 HTTP " + status);
+        String range = headers.get("content-range");
+        if (status == 200 && range == null) return;
+        String size = headers.getOrDefault("content-length", "");
+        if (status == 206 && size.matches("[1-9][0-9]{0,17}") && !headers.containsKey("transfer-encoding")) {
+            long total = Long.parseLong(size);
+            if (total <= limit && ("bytes 0-" + (total - 1) + "/" + total).equalsIgnoreCase(range)) return;
+        }
+        throw new MediaResponseException("片源返回了不完整的整集数据");
+    }
+
     interface TransferProgress { void onProgress(long bytes, long totalBytes); }
     /** The same writer handles first requests and validated redirects; empty means no header. */
     static void writeMediaRequest(OutputStream output, URI uri, String userAgent, String referer) throws IOException {
@@ -448,7 +461,9 @@ final class NetworkGuard {
         if (Arrays.asList("text/html", "application/xhtml+xml", "text/plain", "application/json", "application/xml", "text/xml").contains(type) || type.endsWith("+json")) {
             throw new MediaResponseException("片源返回了非视频内容，请重新连接片源");
         }
-        return streamBody(input, output, headers, maxBytes, deadline, progress);
+        long copied = streamBody(input, output, headers, maxBytes, deadline, progress);
+        if (copied == 0) throw new MediaResponseException("片源没有返回视频内容");
+        return copied;
     }
     /** Package-visible for offline framing tests and bounded App JSON bodies. */
     static long streamBody(InputStream input, OutputStream output, Map<String, String> headers, long maxBytes, long deadline) throws IOException {

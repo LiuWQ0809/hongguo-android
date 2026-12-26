@@ -21,6 +21,25 @@ public final class MediaResponseTest {
         if(type!=null)result.put("content-type",type);return result;
     }
     public static void main(String[] args) throws Exception {
+        Map<String,String> full = new HashMap<>();
+        full.put("content-length","24");
+        full.put("content-range","bytes 0-23/24");
+        NetworkGuard.checkFullMediaResponse(206, full, 24);
+        for (String invalid : new String[]{"bytes 0-22/24", "bytes 1-24/25", "bytes 0-23/25", "bytes 0-23/*", ""}) {
+            full.put("content-range",invalid);
+            try { NetworkGuard.checkFullMediaResponse(206,full,24); throw new AssertionError(invalid); }
+            catch (NetworkGuard.MediaResponseException expected) { checks++; }
+        }
+        full.put("content-range","bytes 0-23/24");
+        for (int status : new int[]{200,206}) {
+            try { NetworkGuard.checkFullMediaResponse(status,full,status==206?23:24); throw new AssertionError(); }
+            catch (NetworkGuard.MediaResponseException expected) { checks++; }
+        }
+        for (Map<String,String> empty : List.of(Map.of("content-length","0"),Map.of("transfer-encoding","chunked"))) {
+            byte[] wire = empty.containsKey("content-length") ? new byte[0] : "0\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+            try { consume(new ByteArrayInputStream(wire),new ByteArrayOutputStream(),empty,24,System.nanoTime()+1_000_000_000L); throw new AssertionError(); }
+            catch (NetworkGuard.MediaResponseException expected) { checks++; }
+        }
         for(String type:new String[]{"text/html","Text/HTML; charset=UTF-8","application/json","application/problem+json; charset=utf-8","application/xhtml+xml","text/plain","application/xml","text/xml"}) {
             ByteArrayOutputStream output=new ByteArrayOutputStream();IOException failure=null;
             try {consume(new ByteArrayInputStream(body),output,headers(type),1024,System.nanoTime()+1_000_000_000L);}catch(IOException error){failure=error;}
