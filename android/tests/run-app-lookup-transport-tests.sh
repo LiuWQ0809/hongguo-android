@@ -17,5 +17,6 @@ final class NetworkGuard {
  static long streamBody(InputStream input,OutputStream output,Map<String,String>headers,long max,long deadline)throws IOException{throw new AssertionError("no socket or response expected");}
 }
 STUB
-"$JAVA_HOME/bin/javac" -encoding UTF-8 -cp "$JSON_JAR" -d "$TMP/classes" "$TMP/NetworkGuard.java" "$SOURCE_ROOT/android/app/src/main/java/io/github/jackotom/hongguo/android/AppTransport.java" "$ROOT/android/tests/AppTransportLookupTest.java"
+SDK_JAR="${SDK_JAR:-${ANDROID_HOME:-$HOME/Library/Android/sdk}/platforms/android-36/android.jar}"
+"$JAVA_HOME/bin/javac" -encoding UTF-8 -cp "$JSON_JAR:$SDK_JAR" -d "$TMP/classes" "$TMP/NetworkGuard.java" "$SOURCE_ROOT/android/app/src/main/java/io/github/jackotom/hongguo/android/AppTransport.java" "$ROOT/android/tests/AppTransportLookupTest.java"
 "$JAVA_HOME/bin/java" -cp "$TMP/classes:$JSON_JAR" io.github.jackotom.hongguo.android.AppTransportLookupTest
