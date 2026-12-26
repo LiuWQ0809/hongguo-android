@@ -58,6 +58,19 @@ public final class MediaResponseTest {
         check(eof,"truncated media keeps explicit EOF type for bounded source refresh");
         body="{\"code\":0}".getBytes(StandardCharsets.UTF_8);ByteArrayOutputStream json=new ByteArrayOutputStream();
         check(NetworkGuard.streamBody(new ByteArrayInputStream(body),json,headers("application/json"),1024,System.nanoTime()+1_000_000_000L)==body.length&&Arrays.equals(body,json.toByteArray()),"AppTransport generic JSON consumer is NOT subjected to media-only MIME rules");
+        var orig = Map.of("etag", "\"v1\"", "content-length", "12");
+        var tail = Map.of("etag", "\"v1\"", "content-length", "7", "content-range", "bytes 5-11/12");
+        var resume = NetworkGuard.MediaResume.interrupted(new EOFException(), orig, 5, 16);
+        check(resume != null && resume.append(206, tail, 5, 16),"只拼接同一文件余下七字节");
+        check(!resume.append(200, orig, 5, 16),"忽略范围时必须重写");
+        check(NetworkGuard.MediaResume.interrupted(new InterruptedIOException(),orig,5,16)==null,"取消不重试");
+        check(NetworkGuard.MediaResume.interrupted(new EOFException(),Map.of("etag","W/\"v1\"","content-length","12"),5,16)==null,"弱标记不拼接");
+        for (var key : tail.keySet()) {
+            var invalid = new HashMap<>(tail);
+            invalid.put(key,"changed");
+            try { resume.append(206, invalid, 5, 16); throw new AssertionError(key); }
+            catch (NetworkGuard.MediaResponseException expected) { checks++; }
+        }
         System.out.println("PASS MediaResponseTest checks="+checks+" productionBodyConsumer=true errorPageBytesPublished=0 networkRequests=0");
     }
 }

@@ -427,6 +427,41 @@ final class NetworkGuard {
         throw new MediaResponseException("片源返回了不完整的整集数据");
     }
 
+    // 一次下载只保留本次连接拿到的强校验值。地址、用户和分集之间都不共享。
+    static final class MediaResume {
+        final long offset, total;
+        final String tag;
+        private MediaResume(long offset, long total, String tag) {
+            this.offset = offset;
+            this.total = total;
+            this.tag = tag;
+        }
+        static MediaResume interrupted(IOException failure, Map<String,String> headers, long offset, long limit) {
+            if (!(failure instanceof EOFException || failure instanceof SocketException ||
+                    failure instanceof SocketTimeoutException) || Thread.currentThread().isInterrupted()) return null;
+            String etag = headers.getOrDefault("etag", "");
+            String length = headers.getOrDefault("content-length", "");
+            if (offset <= 0 || !etag.matches("\"[!#-~]{1,180}\"") || !length.matches("[1-9][0-9]{0,17}") ||
+                    headers.containsKey("transfer-encoding") ||
+                    !headers.getOrDefault("content-encoding", "identity").equalsIgnoreCase("identity")) return null;
+            long total = Long.parseLong(length);
+            return total > offset && total <= limit ? new MediaResume(offset, total, etag) : null;
+        }
+        boolean append(int status, Map<String,String> headers, long fileLength, long limit) throws IOException {
+            if (status != 206) {
+                checkFullMediaResponse(status, headers, limit);
+                return false;
+            }
+            String range = "bytes " + offset + "-" + (total - 1) + "/" + total;
+            if (fileLength != offset || total > limit || !tag.equals(headers.get("etag")) ||
+                    !range.equalsIgnoreCase(headers.get("content-range")) || headers.containsKey("transfer-encoding") ||
+                    !headers.getOrDefault("content-encoding", "identity").equalsIgnoreCase("identity") ||
+                    !Long.toString(total-offset).equals(headers.get("content-length")))
+                throw new MediaResponseException("播放续传内容已变化");
+            return true;
+        }
+    }
+
     interface TransferProgress { void onProgress(long bytes, long totalBytes); }
     /** The same writer handles first requests and validated redirects; empty means no header. */
     static void writeMediaRequest(OutputStream output, URI uri, String userAgent, String referer) throws IOException {
