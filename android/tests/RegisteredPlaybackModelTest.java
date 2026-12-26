@@ -346,10 +346,10 @@ group("same identity recovers on the retry (UI-level)",()->{
    check(busy instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)busy).code.equals("APP_SERVICE_BACKOFF")&&calls.get()==2,"compatibility service backoff is terminal too");
   });
   group("明确拒绝时停止取源且不重新登记",()->{
-   RegisteredPlaybackModel.resetRotationQuotaForTest();RegisteredPlaybackModel.resetDenialAllowanceForTest();
+   RegisteredPlaybackModel.resetRotationQuotaForTest();
    AtomicInteger calls=new AtomicInteger();Exception denied=reject(()->operation(r->registration(),r->{calls.incrementAndGet();return response(200,"{\"code\":1,\"data\":{}}");}).fetch(VID));
    check(denied instanceof RegisteredPlaybackModel.ModelError&&((RegisteredPlaybackModel.ModelError)denied).code.equals("BUSINESS_DENIED")&&calls.get()==2,"业务拒绝必须原样上报，不重复登记和发送");
-   AtomicInteger single=new AtomicInteger();RegisteredPlaybackModel.resetRotationQuotaForTest();RegisteredPlaybackModel.resetDenialAllowanceForTest();
+   AtomicInteger single=new AtomicInteger();RegisteredPlaybackModel.resetRotationQuotaForTest();
    Exception quick=reject(()->operation(r->registration(),r->{single.incrementAndGet();return response(200,"{\"code\":1,\"data\":{}}");},System.nanoTime()+100_000_000L).fetch(VID));
    check(quick instanceof RegisteredPlaybackModel.ModelError&&single.get()==2,"a nearly-expired budget cannot spend a rotation");
   });

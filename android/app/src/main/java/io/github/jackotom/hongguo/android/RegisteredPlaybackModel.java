@@ -158,7 +158,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             JSONObject sdkModel = sdkModel(vid, speculative);
             check();
             if (sdkModel != null) {
-                HOLLOW_STREAK.set(0); DENIAL_ROTATIONS.set(0);
+                HOLLOW_STREAK.set(0);
                 return new JSONObject().put("vid", vid).put("video_model", sdkModel);
             }
             check();
@@ -167,8 +167,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             // older PassportDevice line yields identities the v5 model endpoint hollows.
             check();
             String[] identity;
-            try { identity = bootstrap.register(); traceV5("bootstrap ok did=" + identity[0] + (identity[0].equals(SHARED_IDENTITY.get() == null ? "" : SHARED_IDENTITY.get()[0]) ? " (shared)" : " (fresh)")); }
-            catch (Exception failure) { traceV5("bootstrap failed: " + failure); check(); throw failure; }
+            identity = bootstrap.register();
             check();
             String did = identity[0], iid = identity[1];
             String cdid = identity.length > 2 && identity[2] != null && !identity[2].isEmpty() ? identity[2] : PlaybackSignerV5.newCdid();
@@ -189,7 +188,6 @@ final class RegisteredPlaybackModel implements AutoCloseable {
                 if (rotated == null) throw new ModelError("App接口未返回有效数据", "APP_EMPTY_RESPONSE");
                 String rCdid = rotated.length > 2 && rotated[2] != null && !rotated[2].isEmpty() ? rotated[2] : PlaybackSignerV5.newCdid();
                 String rCookies = rotated.length > 3 && rotated[3] != null ? rotated[3] : "";
-                traceV5("rotated did=" + rotated[0]);
                 projected = resolve(rotated[0], rotated[1], rCdid, vid, rCookies);
                 used = rotated;
                 cdid = rCdid;
@@ -206,7 +204,6 @@ final class RegisteredPlaybackModel implements AutoCloseable {
             }
             check();
             HOLLOW_STREAK.set(0);
-            DENIAL_ROTATIONS.set(0);
             persistIdentity(used);
             return new JSONObject().put("vid", vid).put("video_model", video);
         } finally {
@@ -232,7 +229,7 @@ final class RegisteredPlaybackModel implements AutoCloseable {
     private JSONObject sdkModel(String vid, boolean speculative) throws Exception {
         OfficialApiClient.Response response;
         try { response = SdkPlaybackClient.fetch(vid, deadline, speculative); }
-        catch (Exception failure) { check(); traceV5("sdk failed: " + failure); return null; }
+        catch (Exception failure) { check(); traceV5("sdk failed: " + failure.getClass().getSimpleName()); return null; }
         if (response == null) return null;
         try { return adopt(response, vid, deadline); }
         catch (ModelError failure) {
@@ -256,19 +253,6 @@ final class RegisteredPlaybackModel implements AutoCloseable {
     }
     /** Test hook: clears the 30s rotation quota between offline cases. */
     static void resetRotationQuotaForTest() { lastRotateClaimMs = 0; }
-    /** Business-denial rotation allowance: a degraded identity answers code!=0 instead of
-     * hollow bodies, so denials rotate too — at most three fresh registrations per quiet
-     * window per process. Any served model clears the count; the manual About-page reset
-     * is the unbounded escape hatch. */
-    private static final AtomicInteger DENIAL_ROTATIONS = new AtomicInteger();
-    private static volatile long denialMarkMs;
-    private static boolean denialAutoRotateAllowed() {
-        if (System.currentTimeMillis() - denialMarkMs >= 600_000) DENIAL_ROTATIONS.set(0);
-        return DENIAL_ROTATIONS.getAndIncrement() < 3;
-    }
-    private static void noteDenialRotation() { denialMarkMs = System.currentTimeMillis(); }
-    /** Test hook: clears the denial-rotation allowance between offline cases. */
-    static void resetDenialAllowanceForTest() { DENIAL_ROTATIONS.set(0); denialMarkMs = 0; }
     /** True while enough of the shared budget remains to start another ladder attempt and
      * still leave the JS web fallback time to finish within the overall resolve deadline. */
     private boolean ladderTimeLeft() { return deadline - System.nanoTime() > TimeUnit.SECONDS.toNanos(8); }
