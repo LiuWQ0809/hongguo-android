@@ -104,6 +104,10 @@ public final class MobileRetryStateTest {
             "successful retry preserves resume point and explicit pause");
         check(success.requestedSpeed == 1.5f && success.actualSpeed == 1.5f && success.quality.equals("1080p") && success.actualQuality.equals("720p"),
             "successful lower source preserves preferred quality and confirmed speed");
+        check(success.status.text.isEmpty() && success.videoWidth == 720 && success.videoHeight == 1280,
+            "手机开始播放后隐藏状态文字，保留解码器确认的实际尺寸");
+        success.buffering = true;
+        success.renderStatus();
         check(PlayerOptions.saved.isEmpty() && success.status.text.contains("720p") && success.status.text.contains("720×1280"),
             "fallback is actual stage, not persistent preference rewrite or fabricated resolution");
         check(success.pendingMedia.isEmpty() && success.cache.protectedKeys.size() == 1 && success.cache.protectedKeys.containsKey("v2:720p"),
